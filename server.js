@@ -117,7 +117,7 @@ const server = http.createServer((req, res) => {
     return sendJson(res, 200, getSupabaseEnvConfig());
   }
 
-  if (req.method === 'GET' && pathname === '/api/schema.sql') {
+  if (req.method === 'GET' && (pathname === '/api/schema.sql' || pathname === '/schema.sql')) {
     return serveFile(res, SCHEMA_SQL_PATH, 'text/plain; charset=utf-8');
   }
 

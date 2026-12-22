@@ -1,5 +1,7 @@
 # PostPay — Social Post-to-Earn Website (Supabase + UPI)
 
+**Live Demo (GitHub Pages):** https://sootboot12-hub.github.io/postpay/
+
 PostPay connects **Advertisers** who want their links posted across social networks with **Posters** who earn fixed per-post payouts via **UPI**.
 
 ## Features

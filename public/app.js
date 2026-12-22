@@ -107,8 +107,9 @@ async function copyText(text, successMsg = 'Copied to clipboard') {
 
 async function copySchemaSql() {
   try {
-    const res = await fetch('/api/schema.sql', { cache: 'no-store' });
-    if (!res.ok) throw new Error('Unable to load /api/schema.sql');
+    let res = await fetch('./schema.sql', { cache: 'no-store' });
+    if (!res.ok) res = await fetch('/api/schema.sql', { cache: 'no-store' });
+    if (!res.ok) throw new Error('Unable to load schema.sql');
     const sql = await res.text();
     await copyText(sql, 'Copied supabase/schema.sql — paste it in Supabase SQL Editor!');
   } catch (err) {

@@ -281,11 +281,17 @@ export class PostPayStore {
     }
 
     let envConfig = { supabaseUrl: '', supabaseAnonKey: '', configured: false };
-    try {
-      const res = await fetch('/api/config', { cache: 'no-store' });
-      if (res.ok) envConfig = await res.json();
-    } catch {
-      // Running as static site (e.g. GitHub Pages)
+    const isLocalHost =
+      typeof location !== 'undefined' &&
+      (location.hostname === 'localhost' || location.hostname === '127.0.0.1');
+
+    if (isLocalHost) {
+      try {
+        const res = await fetch('/api/config', { cache: 'no-store' });
+        if (res.ok) envConfig = await res.json();
+      } catch {
+        // Fallback to static config.json below
+      }
     }
 
     if (!envConfig.configured) {

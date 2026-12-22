@@ -574,7 +574,7 @@
             <strong>Database Schema (Run Once in Supabase SQL Editor)</strong>
             <div class="btn-row-tight">
               <button type="button" class="btn btn-xs btn-outline-emerald" id="btn-copy-schema">Copy schema.sql</button>
-              <a href="/api/schema.sql" download="postpay-schema.sql" class="btn btn-xs btn-ghost">Download</a>
+              <a href="./schema.sql" download="postpay-schema.sql" class="btn btn-xs btn-ghost">Download</a>
             </div>
           </div>
           <p class="field-hint">
@@ -620,8 +620,8 @@
   <!-- Toast Container -->
   <div class="toast-stack" id="toast-stack" aria-live="polite"></div>
 
-  <!-- Local Supabase JS SDK served by server.js (with CDN fallback on static hosts) -->
-  <script src="/vendor/supabase.js" onerror="var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js';document.head.appendChild(s);"></script>
+  <!-- Local Supabase JS SDK (bundled on server.js and GitHub Pages, with CDN fallback) -->
+  <script src="./vendor/supabase.js" onerror="var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js';document.head.appendChild(s);"></script>
   <script type="module" src="./app.js"></script>
 </body>
 </html>
