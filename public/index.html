@@ -63,9 +63,29 @@
             </span>
             <span class="hero-line">get paid on <span class="hero-upi">UPI</span></span>
           </h1>
-          <p class="hero-sub">
-            Pick an ad, copy the post for your social network, and submit your live link to get paid.
-          </p>
+          <ol class="how-steps" aria-label="How PostPay works">
+            <li class="how-step">
+              <span class="step-num mono">1</span>
+              <div class="how-step-text">
+                <strong>Pick a job</strong>
+                <span>Tap any app below</span>
+              </div>
+            </li>
+            <li class="how-step">
+              <span class="step-num mono">2</span>
+              <div class="how-step-text">
+                <strong>Copy &amp; post</strong>
+                <span>We write it for you</span>
+              </div>
+            </li>
+            <li class="how-step">
+              <span class="step-num mono">3</span>
+              <div class="how-step-text">
+                <strong>Paste link → ₹</strong>
+                <span>Get paid on UPI</span>
+              </div>
+            </li>
+          </ol>
           <p class="adv-subtext">
             Want people posting your link?
             <button type="button" class="inline-link" id="btn-hero-advertiser">
@@ -89,11 +109,11 @@
             <div class="upi-row-left">
               <span class="dot" id="upi-strip-dot"></span>
               <div class="upi-row-text">
-                <span class="upi-row-label" id="upi-strip-label">UPI ID for receiving money</span>
-                <strong class="mono upi-row-val" id="upi-bar-text">Not set yet</strong>
+                <span class="upi-row-label" id="upi-strip-label">Your UPI ID (where we send ₹)</span>
+                <strong class="mono upi-row-val" id="upi-bar-text">Not set yet (you can add later)</strong>
               </div>
             </div>
-            <button type="button" class="btn btn-sm btn-ghost" id="btn-edit-upi" aria-expanded="false" aria-controls="upi-form-wrap">Set UPI</button>
+            <button type="button" class="btn btn-sm btn-ghost" id="btn-edit-upi" aria-expanded="false" aria-controls="upi-form-wrap">Add UPI</button>
           </div>
 
           <div class="upi-editor t-acc-panel" id="upi-form-wrap" aria-hidden="true" inert>
@@ -446,7 +466,7 @@
   </div>
 
   <!-- =======================================================================
-       BOTTOM SHEET: POST & SUBMIT LINK
+       BOTTOM SHEET: GUIDED 3-STEP POST & EARN WIZARD
   ======================================================================== -->
   <div class="sheet-backdrop" id="submit-sheet" data-state="closed" role="dialog" aria-modal="true" aria-labelledby="sheet-title" aria-hidden="true" inert>
     <div class="sheet">
@@ -454,100 +474,170 @@
       <div class="sheet-header">
         <div>
           <span class="sheet-brand" id="sheet-brand">Advertiser</span>
-          <h2 id="sheet-title">Submit your post</h2>
+          <h2 id="sheet-title">Post &amp; earn</h2>
         </div>
         <button type="button" class="icon-btn" id="btn-close-sheet" aria-label="Close">×</button>
       </div>
 
+      <!-- Visual 3-Step Progress Header -->
+      <div class="wizard-progress" id="wizard-progress" aria-label="Progress">
+        <div class="wizard-steps">
+          <button type="button" class="wizard-step" data-goto-step="1" id="wstep-1">
+            <span class="wizard-dot mono">1</span>
+            <span>Pick app</span>
+          </button>
+          <button type="button" class="wizard-step" data-goto-step="2" id="wstep-2">
+            <span class="wizard-dot mono">2</span>
+            <span>Copy &amp; post</span>
+          </button>
+          <button type="button" class="wizard-step" data-goto-step="3" id="wstep-3">
+            <span class="wizard-dot mono">3</span>
+            <span>Get paid</span>
+          </button>
+        </div>
+        <div class="wizard-bar" aria-hidden="true">
+          <div class="wizard-bar-fill" id="wizard-bar-fill"></div>
+        </div>
+      </div>
+
       <form id="poster-submit-form" class="sheet-body" novalidate>
-        <!-- Step 1: Choose Network -->
-        <div class="field">
-          <label>1. Pick network</label>
+        <!-- STEP 1: Pick Social App -->
+        <div class="wizard-pane" id="sheet-step-1">
+          <div class="step-heading">
+            <h3>Step 1: Where will you post?</h3>
+            <p class="field-hint">Tap an app to get a ready-to-paste post.</p>
+          </div>
           <div class="sheet-net-grid" id="sheet-networks"></div>
         </div>
 
-        <!-- Step 2: Ready-to-Paste Post + Target Link -->
-        <div class="draft-panel" id="ai-gen-box">
-          <div class="draft-head">
-            <span class="draft-label-group">
-              <span class="draft-label" id="ai-box-label">2. Post text</span>
-              <span class="premium-pill hidden" id="sheet-premium-pill">Premium</span>
-            </span>
-            <div class="mini-actions">
-              <button type="button" class="inline-link hidden" id="btn-premium-redraft">New angle</button>
-              <button type="button" class="inline-link" id="btn-sheet-copy">Copy link only</button>
+        <!-- STEP 2: Copy Ready Post & Open Social App -->
+        <div class="wizard-pane hidden" id="sheet-step-2">
+          <div class="step-heading-row">
+            <div class="step-heading">
+              <h3 id="step2-heading">Step 2: Copy &amp; post</h3>
+              <p class="field-hint" id="step2-sub">Copy the post below, then share it on your account.</p>
+            </div>
+            <button type="button" class="inline-link hidden" id="btn-step2-change-app">Change app</button>
+          </div>
+
+          <div class="draft-panel" id="ai-gen-box">
+            <div class="draft-head">
+              <span class="draft-label-group">
+                <span class="draft-label" id="ai-box-label">Ready post</span>
+                <span class="premium-pill hidden" id="sheet-premium-pill">Premium</span>
+              </span>
+              <div class="mini-actions">
+                <button type="button" class="inline-link hidden" id="btn-premium-redraft">New angle</button>
+                <button type="button" class="inline-link" id="btn-sheet-copy">Copy link only</button>
+              </div>
+            </div>
+
+            <a href="#" target="_blank" rel="noopener noreferrer" class="mono sheet-url-line" id="sheet-target-url"></a>
+            <p class="sheet-brief hidden" id="sheet-brief"></p>
+
+            <div class="draft-placeholder hidden" id="ai-placeholder">
+              Pick an app to write your post.
+            </div>
+
+            <div class="draft-loading hidden" id="ai-loading">
+              <span class="spinner" aria-hidden="true"></span>
+              <span class="t-shimmer" id="ai-loading-text" data-text="Writing your post...">Writing your post...</span>
+            </div>
+
+            <div class="draft-ready hidden" id="ai-draft-wrap">
+              <textarea
+                id="ai-draft-text"
+                class="draft-textarea"
+                rows="4"
+                aria-label="Draft social media post"
+              ></textarea>
+              <span class="field-hint hidden" id="ai-used-hint">Copied! Now post it on the app below.</span>
             </div>
           </div>
 
-          <a href="#" target="_blank" rel="noopener noreferrer" class="mono sheet-url-line" id="sheet-target-url"></a>
-          <p class="sheet-brief hidden" id="sheet-brief"></p>
-
-          <div class="draft-placeholder hidden" id="ai-placeholder">
-            Pick a network above to get a ready-to-paste post.
-          </div>
-
-          <div class="draft-loading hidden" id="ai-loading">
-            <span class="spinner" aria-hidden="true"></span>
-            <span class="t-shimmer" id="ai-loading-text" data-text="Drafting post...">Drafting post...</span>
-          </div>
-
-          <div class="draft-ready hidden" id="ai-draft-wrap">
-            <textarea
-              id="ai-draft-text"
-              class="draft-textarea"
-              rows="4"
-              aria-label="Draft social media post"
-            ></textarea>
-            <button type="button" class="btn btn-sm btn-dark btn-block" id="btn-copy-ai-post">
-              Copy post
+          <div class="wizard-actions-stack">
+            <button type="button" class="btn btn-dark btn-lg btn-block" id="btn-copy-ai-post">
+              1. Copy this post
             </button>
-            <span class="field-hint hidden" id="ai-used-hint">Copied. Picking this network again later will draft a new one.</span>
+            <a
+              href="#"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="btn btn-ghost btn-lg btn-block"
+              id="btn-open-social-app"
+            >
+              2. Open app ↗
+            </a>
+            <button type="button" class="btn btn-primary btn-lg btn-block" id="btn-step2-next">
+              I posted it — Next step →
+            </button>
           </div>
         </div>
 
-        <!-- Step 3: Paste Posted Link -->
-        <div class="field">
-          <label for="poster-post-url">3. Paste your live post link</label>
-          <input
-            id="poster-post-url"
-            name="post_url"
-            type="url"
-            required
-            placeholder="https://..."
-          />
-          <span class="field-hint" id="poster-url-hint">Post must be public so the advertiser can verify it.</span>
-        </div>
-
-        <!-- Inline UPI (only if not already saved) -->
-        <div class="inline-upi-box hidden" id="sheet-inline-upi">
-          <label>UPI for payout</label>
-          <div class="field-grid-2">
-            <input
-              id="sheet-upi-name"
-              type="text"
-              placeholder="Your name"
-              autocomplete="name"
-            />
-            <input
-              id="sheet-upi-id"
-              type="text"
-              class="mono"
-              placeholder="name@upi"
-              autocomplete="off"
-              spellcheck="false"
-            />
+        <!-- STEP 3: Paste Post Link & Claim UPI -->
+        <div class="wizard-pane hidden" id="sheet-step-3">
+          <div class="step-heading-row">
+            <div class="step-heading">
+              <h3 id="step3-heading">Step 3: Paste your post link</h3>
+              <p class="field-hint" id="step3-how-to-copy">Copy the link to your live post and paste it here.</p>
+            </div>
+            <button type="button" class="inline-link" id="btn-step3-back">← Back</button>
           </div>
-        </div>
 
-        <!-- Saved UPI One-Liner -->
-        <div class="upi-dest-row hidden" id="sheet-upi-ready">
-          <span>Paid to <strong class="mono" id="sheet-upi-value"></strong></span>
-          <button type="button" class="inline-link" id="btn-sheet-change-upi">Change</button>
-        </div>
+          <div class="field">
+            <label for="poster-post-url">Your live post link</label>
+            <div class="paste-input-row">
+              <input
+                id="poster-post-url"
+                name="post_url"
+                type="url"
+                required
+                placeholder="https://..."
+                autocomplete="off"
+              />
+              <button type="button" class="btn btn-sm btn-ghost paste-btn" id="btn-paste-post-url">Paste</button>
+            </div>
+            <span class="field-hint" id="poster-url-hint">Make sure the post is public so we can verify &amp; pay you.</span>
+          </div>
 
-        <button type="submit" class="btn btn-primary btn-lg btn-block" id="btn-submit-post">
-          Submit link
-        </button>
+          <!-- Inline UPI (only if not already saved) -->
+          <div class="inline-upi-box hidden" id="sheet-inline-upi">
+            <label id="sheet-upi-heading">Where should we send your ₹?</label>
+            <div class="field-grid-2">
+              <input
+                id="sheet-upi-name"
+                type="text"
+                placeholder="Your name"
+                autocomplete="name"
+              />
+              <input
+                id="sheet-upi-id"
+                type="text"
+                class="mono"
+                placeholder="name@okicici"
+                autocomplete="off"
+                spellcheck="false"
+              />
+            </div>
+            <div class="scroll-chips" id="sheet-upi-chips" aria-label="Quick UPI handles">
+              <button type="button" class="chip" data-sheet-handle="@okicici">@okicici</button>
+              <button type="button" class="chip" data-sheet-handle="@ybl">@ybl</button>
+              <button type="button" class="chip" data-sheet-handle="@paytm">@paytm</button>
+              <button type="button" class="chip" data-sheet-handle="@okaxis">@okaxis</button>
+              <button type="button" class="chip" data-sheet-handle="@okhdfcbank">@okhdfcbank</button>
+            </div>
+          </div>
+
+          <!-- Saved UPI One-Liner -->
+          <div class="upi-dest-row hidden" id="sheet-upi-ready">
+            <span>✓ Money sent to <strong class="mono" id="sheet-upi-value"></strong></span>
+            <button type="button" class="inline-link" id="btn-sheet-change-upi">Change</button>
+          </div>
+
+          <button type="submit" class="btn btn-primary btn-lg btn-block" id="btn-submit-post">
+            Claim ₹ on UPI ✓
+          </button>
+        </div>
       </form>
     </div>
   </div>

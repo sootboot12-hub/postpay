@@ -20,6 +20,8 @@ const state = {
   editingUpi: false,
   sheetCampaignId: '',
   sheetNetworkId: '',
+  sheetStep: 1,
+  sheetDraftCopied: false,
   aiVariation: 0,
   aiRequestSeq: 0,
   selectedAdvNetworks: {
@@ -161,11 +163,54 @@ function setDraftBoxLabel(networkId = '') {
   const el = document.getElementById('ai-box-label');
   if (!el) return;
   if (!networkId) {
-    el.textContent = '2. Post text';
+    el.textContent = 'Ready post';
     return;
   }
   const net = NETWORK_MAP[networkId] || { name: networkId };
-  el.innerHTML = `<span>2. Post for</span><span class="net-inline">${socialIconHtml(networkId)}<span>${escapeHtml(net.name)}</span></span>`;
+  el.innerHTML = `<span class="net-inline">${socialIconHtml(networkId)}<span>Ready ${escapeHtml(net.headlineName || net.name)} post</span></span>`;
+}
+
+const NETWORK_HOW_TO_COPY = {
+  reddit: 'In Reddit, tap Share → Copy Link on your post, then paste it below.',
+  instagram: 'In Instagram, tap Share (✈) → Copy Link on your post or reel, then paste it below.',
+  x: 'On X, tap Share → Copy link under your post, then paste it below.',
+  youtube: 'On YouTube, tap Share → Copy link on your Short or video, then paste it below.',
+  linkedin: 'On LinkedIn, tap ⋯ → Copy link to post, then paste it below.',
+  facebook: 'On Facebook, tap Share → Copy link on your post, then paste it below.',
+  threads: 'On Threads, tap Share (✈) → Copy link on your post, then paste it below.',
+  telegram: 'In Telegram, tap your message → Copy Link, then paste it below.',
+};
+
+function buildOpenSocialAppUrl(networkId, postText, targetUrl) {
+  const text = String(postText || '').trim();
+  const url = String(targetUrl || '').trim();
+  switch (networkId) {
+    case 'x':
+      return text
+        ? `https://x.com/intent/tweet?text=${encodeURIComponent(text)}`
+        : 'https://x.com/compose/post';
+    case 'threads':
+      return text
+        ? `https://www.threads.net/intent/post?text=${encodeURIComponent(text)}`
+        : 'https://www.threads.net/';
+    case 'telegram':
+      return url
+        ? `https://t.me/share/url?url=${encodeURIComponent(url)}&text=${encodeURIComponent(text)}`
+        : 'https://t.me/';
+    case 'reddit':
+      return 'https://www.reddit.com/submit';
+    case 'linkedin':
+      return 'https://www.linkedin.com/feed/?shareActive=true';
+    case 'facebook':
+      return url
+        ? `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(url)}`
+        : 'https://www.facebook.com/';
+    case 'youtube':
+      return 'https://www.youtube.com/upload';
+    case 'instagram':
+    default:
+      return 'https://www.instagram.com/';
+  }
 }
 
 // ---------------- Hero Social Rotator ----------------
@@ -686,19 +731,19 @@ function renderUpiSection() {
   document.getElementById('upi-strip-dot').classList.toggle('ready', hasUpi);
   document.getElementById('upi-strip-label').textContent = hasUpi
     ? !authed
-      ? `Guest (${state.profile.full_name}) · Sign up to sync`
+      ? `Guest (${state.profile.full_name}) · Sign up to save`
       : isPremium
         ? `PostPay Premium · ${state.profile.full_name}`
-        : `Payouts go to (${state.profile.full_name})`
+        : `Money goes to (${state.profile.full_name})`
     : authed
       ? `Signed in · ${store.getUserEmail()}`
-      : 'UPI ID for receiving money';
-  document.getElementById('upi-bar-text').textContent = hasUpi ? state.profile.upi_id : 'Not set yet';
+      : 'Your UPI ID (where we send ₹)';
+  document.getElementById('upi-bar-text').textContent = hasUpi ? state.profile.upi_id : 'Not set yet (can add in step 3)';
   document.getElementById('btn-edit-upi').textContent = state.editingUpi
     ? 'Close'
     : hasUpi
-      ? 'Edit'
-      : 'Set UPI';
+      ? 'Change'
+      : 'Add UPI';
 
   if (hasUpi) {
     const key = `${state.profile.upi_id}|${state.profile.full_name}|${state.profile.upi_app}`;
@@ -906,38 +951,38 @@ function renderPosterOffers() {
               data-open-sheet="${escapeHtml(c.id)}"
               data-net="${escapeHtml(netId)}"
             >
-              <span class="net-label">${socialIconHtml(netId)}<span>${escapeHtml(net.name)}</span></span>
-              <span class="mono">${formatINR(rate)}</span>
+              <span class="net-label">${socialIconHtml(netId)}<span>${escapeHtml(net.headlineName || net.name)}</span></span>
+              <span class="mono">${formatINR(rate)} →</span>
             </button>
           `;
         })
         .join('');
 
+      const singleNetId = entries.length === 1 ? entries[0][0] : '';
+      const singleNetName = singleNetId ? (NETWORK_MAP[singleNetId]?.headlineName || NETWORK_MAP[singleNetId]?.name || singleNetId) : '';
+      const ctaLabel = singleNetId
+        ? `Post on ${singleNetName} · Earn ${payLabel} →`
+        : `Start & earn ${payLabel} →`;
+
       return `
         <article class="offer-card">
           <div class="offer-head">
             <div>
-              <div class="offer-brand">${escapeHtml(c.advertiser_name)}</div>
+              <div class="offer-brand">${escapeHtml(c.advertiser_name)} · <span class="mono">${escapeHtml(displayUrl(c.target_url))}</span></div>
               <h3 class="offer-title">${escapeHtml(c.title)}</h3>
             </div>
-            <div class="offer-pay mono">${payLabel}</div>
+            <div class="offer-pay mono">Earn ${payLabel}</div>
           </div>
 
           ${c.brief ? `<p class="offer-brief">${escapeHtml(c.brief)}</p>` : ''}
 
-          <div class="url-line">
-            <a href="${safeHref(c.target_url)}" target="_blank" rel="noopener noreferrer" class="mono">
-              ${escapeHtml(displayUrl(c.target_url))}
-            </a>
-            <button type="button" class="inline-link" data-copy="${escapeHtml(c.target_url)}">Copy link</button>
-          </div>
-
+          <span class="card-tap-hint">Tap an app to start:</span>
           <div class="net-row">${netButtons}</div>
 
           <div class="offer-foot">
             <span class="pool-left">Budget left: <span class="mono">${formatINR(c.remaining_budget)}</span></span>
-            <button type="button" class="btn btn-sm btn-dark" data-open-sheet="${escapeHtml(c.id)}">
-              Post &amp; earn
+            <button type="button" class="btn btn-sm btn-primary" data-open-sheet="${escapeHtml(c.id)}"${singleNetId ? ` data-net="${escapeHtml(singleNetId)}"` : ''}>
+              ${escapeHtml(ctaLabel)}
             </button>
           </div>
         </article>
@@ -1014,12 +1059,73 @@ function renderPosterEarnings() {
     .join('');
 }
 
-// ---------------- Bottom Sheet: Post & Submit ----------------
+// ---------------- Bottom Sheet: Guided 3-Step Wizard ----------------
+
+function setSheetStep(nextStep, { animate = true } = {}) {
+  const prevStep = state.sheetStep || 1;
+  state.sheetStep = nextStep;
+
+  const panes = [1, 2, 3].map((n) => document.getElementById(`sheet-step-${n}`));
+  panes.forEach((pane, idx) => {
+    if (!pane) return;
+    const isTarget = idx + 1 === nextStep;
+    pane.classList.toggle('hidden', !isTarget);
+    pane.classList.remove('slide-fwd', 'slide-back');
+    if (isTarget && animate && prevStep !== nextStep) {
+      void pane.offsetWidth;
+      pane.classList.add(nextStep > prevStep ? 'slide-fwd' : 'slide-back');
+    }
+  });
+
+  [1, 2, 3].forEach((n) => {
+    const btn = document.getElementById(`wstep-${n}`);
+    if (!btn) return;
+    const dot = btn.querySelector('.wizard-dot');
+    const isDone = n < nextStep;
+    const isCurrent = n === nextStep;
+    btn.classList.toggle('is-done', isDone);
+    btn.classList.toggle('is-current', isCurrent);
+    if (dot) dot.textContent = isDone ? '✓' : String(n);
+    btn.disabled = n > 1 && !state.sheetNetworkId;
+  });
+
+  const fill = document.getElementById('wizard-bar-fill');
+  if (fill) {
+    fill.style.width = nextStep === 1 ? '33.33%' : nextStep === 2 ? '66.66%' : '100%';
+  }
+
+  const sheetScroll = document.querySelector('#submit-sheet .sheet');
+  if (sheetScroll) sheetScroll.scrollTop = 0;
+
+  if (nextStep === 3) {
+    setTimeout(() => document.getElementById('poster-post-url')?.focus(), 140);
+  }
+}
+
+function syncOpenSocialAppButton() {
+  const openBtn = document.getElementById('btn-open-social-app');
+  if (!openBtn) return;
+  const camp = state.campaigns.find((c) => c.id === state.sheetCampaignId);
+  const net = NETWORK_MAP[state.sheetNetworkId];
+  const draftText = document.getElementById('ai-draft-text')?.value?.trim() || '';
+  const netLabel = net ? (net.headlineName || net.name) : 'app';
+  openBtn.href = buildOpenSocialAppUrl(state.sheetNetworkId, draftText, camp?.target_url || '');
+  openBtn.innerHTML = `${socialIconHtml(state.sheetNetworkId)}<span>2. Open ${escapeHtml(netLabel)} ↗</span>`;
+}
+
+function updateCopyPostButtonUI(copied) {
+  const btn = document.getElementById('btn-copy-ai-post');
+  if (!btn) return;
+  state.sheetDraftCopied = Boolean(copied);
+  btn.classList.toggle('btn-copied', state.sheetDraftCopied);
+  btn.textContent = state.sheetDraftCopied ? '✓ Post copied!' : '1. Copy this post';
+}
 
 function openSubmitSheet(campaignId, preferredNetworkId = '') {
   const camp = state.campaigns.find((c) => c.id === campaignId);
   if (!camp) return;
   state.sheetCampaignId = camp.id;
+  state.sheetDraftCopied = false;
   const availableNets = Object.keys(camp.networks || {});
 
   if (preferredNetworkId && camp.networks?.[preferredNetworkId]) {
@@ -1031,10 +1137,11 @@ function openSubmitSheet(campaignId, preferredNetworkId = '') {
   }
 
   renderSubmitSheet();
+  setSheetStep(state.sheetNetworkId ? 2 : 1, { animate: false });
   document.getElementById('btn-submit-post').disabled = false;
   const hint = document.getElementById('poster-url-hint');
   if (!document.getElementById('poster-post-url').value.trim()) {
-    hint.textContent = 'Post must be public so the advertiser can verify it.';
+    hint.textContent = 'Make sure the post is public so we can verify & pay you.';
     hint.className = 'field-hint';
   }
   setSheetOpen(document.getElementById('submit-sheet'), true);
@@ -1050,6 +1157,8 @@ function openSubmitSheet(campaignId, preferredNetworkId = '') {
 function closeSubmitSheet() {
   state.sheetCampaignId = '';
   state.sheetNetworkId = '';
+  state.sheetStep = 1;
+  state.sheetDraftCopied = false;
   state.aiRequestSeq += 1;
   setSheetOpen(document.getElementById('submit-sheet'), false);
   document.body.style.overflow = state.authOpen ? 'hidden' : '';
@@ -1070,6 +1179,10 @@ function renderDraftIntoBox(entry, networkId) {
   document.getElementById('ai-loading').classList.add('hidden');
   document.getElementById('ai-draft-wrap').classList.remove('hidden');
   document.getElementById('ai-used-hint').classList.toggle('hidden', !entry.used);
+  const copyBtn = document.getElementById('btn-copy-ai-post');
+  if (copyBtn) copyBtn.disabled = false;
+  updateCopyPostButtonUI(Boolean(entry.used));
+  syncOpenSocialAppButton();
 }
 
 async function loadOrGeneratePostForCurrentNetwork() {
@@ -1081,7 +1194,7 @@ async function loadOrGeneratePostForCurrentNetwork() {
     return;
   }
 
-  const netName = NETWORK_MAP[networkId]?.name || networkId;
+  const netName = NETWORK_MAP[networkId]?.headlineName || NETWORK_MAP[networkId]?.name || networkId;
   const cached = getCachedDraft(camp, networkId);
   if (cached && !cached.used && cached.post_text) {
     state.aiRequestSeq += 1;
@@ -1093,9 +1206,12 @@ async function loadOrGeneratePostForCurrentNetwork() {
   state.aiVariation += 1;
 
   setDraftBoxLabel(networkId);
+  updateCopyPostButtonUI(false);
+  const copyBtn = document.getElementById('btn-copy-ai-post');
+  if (copyBtn) copyBtn.disabled = true;
   document.getElementById('ai-placeholder').classList.add('hidden');
   document.getElementById('ai-used-hint').classList.add('hidden');
-  const loadText = `Drafting ${netName} post...`;
+  const loadText = `Writing your ${netName} post...`;
   const loadEl = document.getElementById('ai-loading-text');
   loadEl.textContent = loadText;
   loadEl.dataset.text = loadText;
@@ -1123,6 +1239,7 @@ function renderSubmitSheet() {
   const camp = state.campaigns.find((c) => c.id === state.sheetCampaignId);
   if (!camp) return;
 
+  const netEntries = Object.entries(camp.networks || {});
   document.getElementById('sheet-brand').textContent = camp.advertiser_name;
   document.getElementById('sheet-title').textContent = camp.title;
 
@@ -1139,7 +1256,7 @@ function renderSubmitSheet() {
   }
 
   const netWrap = document.getElementById('sheet-networks');
-  netWrap.innerHTML = Object.entries(camp.networks || {})
+  netWrap.innerHTML = netEntries
     .map(([netId, rate]) => {
       const net = NETWORK_MAP[netId] || { name: netId };
       const canAfford = Number(camp.remaining_budget) >= Number(rate);
@@ -1159,6 +1276,10 @@ function renderSubmitSheet() {
     .join('');
 
   const activeNet = NETWORK_MAP[state.sheetNetworkId];
+  const activeNetShort = activeNet ? (activeNet.headlineName || activeNet.name) : '';
+  const rate = Number(camp.networks?.[state.sheetNetworkId] || 0);
+  const rateText = rate ? formatINR(rate) : '';
+
   const postInput = document.getElementById('poster-post-url');
   if (activeNet) {
     postInput.placeholder = activeNet.placeholder;
@@ -1168,10 +1289,41 @@ function renderSubmitSheet() {
     setDraftBoxLabel('');
   }
 
-  const rate = Number(camp.networks?.[state.sheetNetworkId] || 0);
-  document.getElementById('btn-submit-post').textContent = rate
-    ? `Submit link · ${formatINR(rate)}`
-    : 'Submit link';
+  document.getElementById('btn-step2-change-app')?.classList.toggle('hidden', netEntries.length <= 1);
+  const s2Head = document.getElementById('step2-heading');
+  if (s2Head) {
+    s2Head.textContent = activeNetShort
+      ? `Step 2: Post on ${activeNetShort}${rateText ? ` (${rateText})` : ''}`
+      : 'Step 2: Copy & post';
+  }
+  const s2Sub = document.getElementById('step2-sub');
+  if (s2Sub) {
+    s2Sub.textContent = activeNetShort
+      ? `Copy the ready post below and share it on ${activeNetShort}.`
+      : 'Copy the post below, then share it on your account.';
+  }
+
+  const s3Head = document.getElementById('step3-heading');
+  if (s3Head) {
+    s3Head.textContent = rateText ? `Step 3: Paste link to get ${rateText}` : 'Step 3: Paste your post link';
+  }
+  const s3How = document.getElementById('step3-how-to-copy');
+  if (s3How) {
+    s3How.textContent =
+      NETWORK_HOW_TO_COPY[state.sheetNetworkId] || 'Copy the link to your live post and paste it below.';
+  }
+  const upiHeading = document.getElementById('sheet-upi-heading');
+  if (upiHeading) {
+    upiHeading.textContent = rateText
+      ? `Where should we send your ${rateText}?`
+      : 'Where should we send your ₹?';
+  }
+
+  document.getElementById('btn-submit-post').textContent = rateText
+    ? `Claim ${rateText} on UPI ✓`
+    : 'Claim ₹ on UPI ✓';
+
+  syncOpenSocialAppButton();
 
   const isPremium = Boolean(state.profile?.is_premium);
   document.getElementById('sheet-premium-pill')?.classList.toggle('hidden', !isPremium);
@@ -1952,11 +2104,77 @@ function wireEvents() {
     const text = document.getElementById('ai-draft-text').value.trim();
     if (!text) return;
     markCurrentDraftUsed('button');
-    copyText(text, 'Post copied');
+    updateCopyPostButtonUI(true);
+    copyText(text, 'Post copied! Now tap Open app');
+  });
+
+  document.getElementById('ai-draft-text').addEventListener('input', syncOpenSocialAppButton);
+
+  document.getElementById('btn-open-social-app')?.addEventListener('click', () => {
+    const text = document.getElementById('ai-draft-text')?.value?.trim() || '';
+    syncOpenSocialAppButton();
+    if (text && !state.sheetDraftCopied) {
+      markCurrentDraftUsed('open-app');
+      updateCopyPostButtonUI(true);
+      navigator.clipboard?.writeText(text).catch(() => {});
+    }
+  });
+
+  document.getElementById('btn-step2-change-app')?.addEventListener('click', () => {
+    setSheetStep(1, { animate: true });
+  });
+
+  document.getElementById('btn-step2-next')?.addEventListener('click', () => {
+    if (!state.sheetNetworkId) {
+      setSheetStep(1, { animate: true });
+      return;
+    }
+    setSheetStep(3, { animate: true });
+  });
+
+  document.getElementById('btn-step3-back')?.addEventListener('click', () => {
+    setSheetStep(2, { animate: true });
+  });
+
+  document.querySelectorAll('[data-goto-step]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const target = Number(btn.dataset.gotoStep);
+      if (!target || btn.disabled) return;
+      if (target > 1 && !state.sheetNetworkId) return;
+      setSheetStep(target, { animate: true });
+    });
+  });
+
+  document.getElementById('btn-paste-post-url')?.addEventListener('click', async () => {
+    const input = document.getElementById('poster-post-url');
+    try {
+      const clip = (await navigator.clipboard.readText()).trim();
+      if (!clip) {
+        showToast('Clipboard is empty — copy your post link first.', 'warn');
+        input?.focus();
+        return;
+      }
+      input.value = clip;
+      updateUrlHint();
+      showToast('Link pasted!');
+    } catch {
+      input?.focus();
+      showToast('Long-press the box and tap Paste.', 'warn');
+    }
+  });
+
+  document.getElementById('sheet-upi-chips')?.addEventListener('click', (e) => {
+    const chip = e.target.closest('[data-sheet-handle]');
+    if (!chip) return;
+    const input = document.getElementById('sheet-upi-id');
+    const base = input.value.trim().split('@')[0] || 'yourname';
+    input.value = base + chip.dataset.sheetHandle;
+    input.focus();
   });
 
   const handleManualCopy = () => {
     const newlyMarked = markCurrentDraftUsed('selection');
+    updateCopyPostButtonUI(true);
     if (newlyMarked) showToast('Post copied');
   };
   document.getElementById('ai-draft-text').addEventListener('copy', handleManualCopy);
@@ -1966,8 +2184,10 @@ function wireEvents() {
     const btn = e.target.closest('[data-sheet-net]');
     if (!btn || btn.disabled) return;
     state.sheetNetworkId = btn.dataset.sheetNet;
+    state.sheetDraftCopied = false;
     renderSubmitSheet();
     updateUrlHint();
+    setSheetStep(2, { animate: true });
     loadOrGeneratePostForCurrentNetwork();
   });
 
@@ -2038,18 +2258,21 @@ function wireEvents() {
     const postUrl = document.getElementById('poster-post-url').value.trim();
 
     if (!state.sheetNetworkId) {
-      showToast('Pick a social network first.', 'error');
+      setSheetStep(1, { animate: true });
+      showToast('Step 1: Pick an app first.', 'error');
       return;
     }
     if (!isValidHttpUrl(postUrl)) {
+      setSheetStep(3, { animate: false });
       shakeInput(document.getElementById('poster-post-url'));
-      showToast('Enter a valid live post link starting with https:// or http://', 'error');
+      showToast('Paste the full link to your post (starts with https://)', 'error');
       return;
     }
     const dup = findLocalDuplicateSubmission(postUrl);
     if (dup) {
+      setSheetStep(3, { animate: false });
       shakeInput(document.getElementById('poster-post-url'));
-      showToast(`Duplicate link blocked (already ${dup.status}).`, 'error');
+      showToast(`Already submitted (${dup.status}) — same link cannot be paid twice.`, 'error');
       return;
     }
 
@@ -2059,13 +2282,18 @@ function wireEvents() {
       try {
         let profile = await store.getPosterProfile();
         if (!profile || !isValidUpiId(profile.upi_id)) {
-          const inlineName = document.getElementById('sheet-upi-name').value.trim();
-          const inlineUpi = document.getElementById('sheet-upi-id').value.trim();
-          if (!inlineName || !isValidUpiId(inlineUpi)) {
+          const nameInput = document.getElementById('sheet-upi-name');
+          const upiInput = document.getElementById('sheet-upi-id');
+          const inlineName = nameInput.value.trim();
+          const inlineUpi = upiInput.value.trim();
+          if (inlineName.length < 2 || !isValidUpiId(inlineUpi)) {
             await refreshData();
             renderSubmitSheet();
-            showToast('Add your name and UPI ID below to finish submitting.', 'warn');
-            document.getElementById('sheet-upi-name')?.focus();
+            setSheetStep(3, { animate: false });
+            if (inlineName.length < 2) shakeInput(nameInput);
+            if (!isValidUpiId(inlineUpi)) shakeInput(upiInput);
+            showToast('Enter your name and UPI ID below (e.g. name@okicici) so we can pay you.', 'warn');
+            (inlineName.length < 2 ? nameInput : upiInput)?.focus();
             return;
           }
           profile = await store.savePosterProfile({
@@ -2093,7 +2321,7 @@ function wireEvents() {
         updateUrlHint();
         closeSubmitSheet();
         state.posterTab = 'earnings';
-        showToast(`Submitted · ${formatINR(created.payout_amount)} pending to ${created.poster_upi_id}`);
+        showToast(`Done! ${formatINR(created.payout_amount)} pending to ${created.poster_upi_id}`);
         await refreshData();
       } catch (err) {
         showToast(err.message, 'error');
@@ -2103,10 +2331,13 @@ function wireEvents() {
     };
 
     if (!store.isAuthenticated()) {
+      const rate = Number(state.campaigns.find((c) => c.id === state.sheetCampaignId)?.networks?.[state.sheetNetworkId] || 0);
       openAuthSheet({
         tab: 'signup',
         hideSignupUpi: true,
-        note: 'Sign up or log in to submit your post link and track your UPI payout.',
+        note: rate
+          ? `Create a quick free account so we can send your ${formatINR(rate)} to UPI and track your posts.`
+          : 'Create a quick free account so we can save your UPI and track your payout.',
         onAuthed: doSubmitPost,
       });
       return;
