@@ -1,6 +1,6 @@
 // Supabase Edge Function: postpay-generate-post
-// Generates a unique, network-tailored social post for each poster using
-// the advertiser's campaign details & generation_prompt via Gemini API.
+// Generates authentic, human-sounding, platform-native social posts for each
+// poster using the advertiser's campaign details & generation_prompt via Gemini.
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.49.1';
 
@@ -10,44 +10,80 @@ const CORS_HEADERS = {
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
 };
 
-const NETWORK_GUIDELINES: Record<string, string> = {
-  instagram:
-    'Instagram caption: scroll-stopping first line, warm relatable body (2-4 short lines), clear call-to-action with the link, and 3-5 relevant hashtags at the end.',
-  x: 'X (Twitter) post: punchy, conversational, MUST stay under 270 characters total including the exact URL and 1-2 short hashtags.',
-  youtube:
-    'YouTube Shorts / Video caption: catchy 1-line title followed by a concise 2-3 line description containing the exact URL and 3 hashtags.',
-  linkedin:
-    'LinkedIn post: authentic, helpful 3-5 line recommendation with crisp line breaks, professional yet human tone, including the exact URL.',
-  facebook:
-    'Facebook post: friendly conversational recommendation (2-4 sentences) encouraging friends to check out the exact URL.',
-  reddit:
-    'Reddit post/comment: grounded, honest, non-spammy tone with zero hypey emojis, clearly sharing why the link is useful along with the exact URL.',
-  threads:
-    'Threads post: short, witty, conversational 2-3 line take (under 350 characters) with the exact URL.',
-  telegram:
-    'Telegram channel/group broadcast: crisp headline, 2 bullet points or 2 short lines highlighting value, and the exact URL clearly placed at the bottom.',
+const PLATFORM_PROFILES: Record<string, { label: string; vibe: string; constraints: string }> = {
+  x: {
+    label: 'X (Twitter)',
+    vibe: 'Sounds like a real person firing off a quick genuine tweet to their timeline — relaxed, natural phrasing, lowercase or normal sentence case, zero marketer energy.',
+    constraints:
+      'Keep the whole post (including URL) between 90 and 240 characters. Use 0 hashtags unless the advertiser explicitly asks for a specific hashtag. Maximum 1 emoji (prefer 0). Put the URL naturally at the end or inline. Never sound like a press release.',
+  },
+  instagram: {
+    label: 'Instagram',
+    vibe: 'Sounds like an authentic everyday creator caption — short personal hook on line 1, 1-2 real conversational lines after, warm and unforced.',
+    constraints:
+      'Keep it 2-4 short lines. Max 1-2 subtle emojis total (never emoji chains). Use 0-2 specific hashtags only if natural or requested by the advertiser — never generic spam tags like #explore #trending #fyp. Include the exact URL cleanly.',
+  },
+  reddit: {
+    label: 'Reddit',
+    vibe: 'Sounds like an actual Redditor sharing something useful in a subreddit — grounded, slightly understated, matter-of-fact, zero hype or promotional fluff.',
+    constraints:
+      'STRICTLY ZERO emojis and ZERO hashtags. Avoid exclamation marks (at most 0-1). 2-4 plain sentences explaining honestly what it is or why it was handy, with the exact URL included naturally.',
+  },
+  youtube: {
+    label: 'YouTube',
+    vibe: 'Sounds like a real YouTuber writing a quick pinned comment or Short description — clear, approachable, direct.',
+    constraints:
+      'Write a short natural 1-line title/hook (no clickbait ALL CAPS), then 1-2 plain lines mentioning the link on its own line. Max 1 emoji. Only use hashtags if the advertiser requested one.',
+  },
+  linkedin: {
+    label: 'LinkedIn',
+    vibe: 'Sounds like a sharp, grounded colleague sharing a genuinely useful link — concise, practical, conversational without cringe "LinkedIn bro" tropes.',
+    constraints:
+      '2-4 crisp short lines. NEVER start with "Excited to share", "I am thrilled", or "Agree?". Max 0-1 emoji. 0-2 relevant tags only if genuinely fitting. Include the exact URL cleanly.',
+  },
+  threads: {
+    label: 'Threads',
+    vibe: 'Sounds like a casual off-the-cuff thought posted to Threads — loose, conversational, like texting a friend.',
+    constraints:
+      '1-3 short sentences (under 260 characters). Zero hashtags unless required by the advertiser. Max 1 emoji (or 0). Drop the exact URL casually.',
+  },
+  facebook: {
+    label: 'Facebook',
+    vibe: 'Sounds like a normal person sharing a link with friends or a local community group — warm, plain English, zero ad-speak.',
+    constraints:
+      '2-3 natural sentences. Max 1 emoji. No hashtag dumps. Include the exact URL clearly.',
+  },
+  telegram: {
+    label: 'Telegram',
+    vibe: 'Sounds like a real channel admin or group member dropping a useful link — direct, scannable, straight to the point.',
+    constraints:
+      '2-3 crisp lines stating clearly what it is and why it is worth checking, followed by the exact URL on the final line. Max 1 emoji. No hashtags.',
+  },
 };
 
-const ANGLES = [
-  'personal discovery ("just found this and actually liked it")',
-  'quick practical tip for followers',
-  'relatable everyday problem & quick solution',
-  'curious question hook that invites replies',
-  'short honest mini-review vibe',
-  'value-first highlight without sounding like a generic ad',
-];
-
-const STYLE_NOTES: Record<string, string> = {
-  casual: 'Flavor: casual, natural, everyday friend-to-friend recommendation.',
-  short: 'Flavor: ultra-short and punchy (2-3 crisp lines max).',
-  catchy: 'Flavor: energetic, scroll-stopping hook with genuine excitement.',
-  story: 'Flavor: mini personal story ("tried this today and honestly...").',
-  witty: 'Flavor: light, clever, slightly playful tone without trying too hard.',
-  honest: 'Flavor: grounded, no-fluff honest mini-review vibe.',
-  question: 'Flavor: starts with an engaging relatable question to spark replies.',
-  pro: 'Flavor: clean, sharp, credible recommendation.',
+const FLAVORS: Record<string, string> = {
+  casual: 'Relaxed, texting-a-friend voice. Natural rhythm, slightly informal, completely unscripted.',
+  minimal: 'Ultra-brief and understated (1-2 short lines). Let the link do the talking with zero fluff.',
+  'real-find': 'Low-key "came across this today and thought others might like it" energy.',
+  honest: 'Down-to-earth, slightly skeptical-at-first mini reaction ("wasn’t expecting much, actually pretty decent").',
+  playful: 'Light, dry everyday humor or relatable aside — clever and human, never corny puns.',
+  direct: 'Clear, helpful, no-nonsense summary of what the link does and why it is handy.',
+  conversational: 'Casual observation that naturally leads into sharing the link.',
+  curious: 'Simple open-ended remark inviting people to try it or compare notes — never a cheesy rhetorical ad hook.',
 };
-const STYLE_KEYS = Object.keys(STYLE_NOTES);
+
+const FLAVOR_KEYS = Object.keys(FLAVORS);
+
+const HUMAN_WRITING_SYSTEM_PROMPT = `You ghostwrite authentic, human-sounding social media posts for real everyday users sharing a link they like.
+
+CRITICAL ANTI-AI RULES (never break these):
+1. NEVER use AI clichés or marketing fluff: "game-changer", "game changer", "elevate", "unlock", "delve", "dive into", "level up", "transform", "revolutionize", "seamless", "look no further", "say goodbye to", "hidden gem", "mind blown", "low-key obsessed", "ever wonder", "trust me", "you won't regret it", "awesome tool", "total breeze", "super impressed", "must-try", "check it out!".
+2. NEVER use em-dashes (—) or en-dashes (–). Real people use commas, periods, line breaks, or simple hyphens.
+3. Avoid overusing exclamation marks. Most sentences should end with a normal period or no punctuation on casual platforms.
+4. NEVER use generic filler hashtags (#explore, #trending, #viral, #fyp, #musttry, #tech, #innovation, #lifestyle). Only include a hashtag if the advertiser explicitly asked for it or if it truly belongs on Instagram.
+5. Vary sentence length naturally. Write like an actual person typing on their phone in 15 seconds — imperfect rhythm, specific details from the prompt, zero copywriter polish.
+6. NEVER invent fake specs, fake discounts, fake prices, or fake personal claims that contradict the advertiser's details.
+7. Output ONLY the final post text — no intro, no quotes wrapping the post, no labels like "Post:" or "Caption:".`;
 
 function jsonResponse(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -56,7 +92,7 @@ function jsonResponse(body: unknown, status = 200) {
   });
 }
 
-async function callGemini(apiKey: string, prompt: string) {
+async function callGemini(apiKey: string, userPrompt: string) {
   const models = ['gemini-3.5-flash-lite', 'gemini-flash-lite-latest'];
   let lastErr = 'Gemini request failed';
 
@@ -66,11 +102,14 @@ async function callGemini(apiKey: string, prompt: string) {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        contents: [{ role: 'user', parts: [{ text: prompt }] }],
+        systemInstruction: {
+          parts: [{ text: HUMAN_WRITING_SYSTEM_PROMPT }],
+        },
+        contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
         generationConfig: {
-          temperature: 1.0,
+          temperature: 1.05,
           topP: 0.95,
-          maxOutputTokens: 320,
+          maxOutputTokens: 280,
         },
       }),
     });
@@ -91,6 +130,25 @@ async function callGemini(apiKey: string, prompt: string) {
   }
 
   throw new Error(lastErr);
+}
+
+function cleanHumanOutput(raw: string, network: string, targetUrl: string): string {
+  let text = raw
+    .replace(/^```[\w]*\n?|\n?```$/g, '')
+    .replace(/^["'“”]+|["'“”]+$/g, '')
+    .replace(/\s*[—–]\s*/g, ', ')
+    .trim();
+
+  if (network === 'reddit') {
+    // Strip stray hashtags on Reddit
+    text = text.replace(/(^|\s)#[a-zA-Z0-9_]+/g, '').replace(/[ \t]{2,}/g, ' ').trim();
+  }
+
+  if (!text.includes(targetUrl)) {
+    text = `${text}\n\n${targetUrl}`;
+  }
+
+  return text;
 }
 
 Deno.serve(async (req: Request) => {
@@ -116,10 +174,9 @@ Deno.serve(async (req: Request) => {
     const network = String(body?.network || 'instagram').trim().toLowerCase();
     const requestedStyle = String(body?.style || 'random').trim().toLowerCase();
     const style =
-      requestedStyle === 'random' || !STYLE_NOTES[requestedStyle]
-        ? STYLE_KEYS[Math.floor(Math.random() * STYLE_KEYS.length)]
+      requestedStyle === 'random' || !FLAVORS[requestedStyle]
+        ? FLAVOR_KEYS[Math.floor(Math.random() * FLAVOR_KEYS.length)]
         : requestedStyle;
-    const posterKey = String(body?.poster_key || '').trim();
     const variation = Number(body?.variation || Math.floor(Math.random() * 10000) + 1);
 
     if (!campaignId) {
@@ -141,47 +198,36 @@ Deno.serve(async (req: Request) => {
       return jsonResponse({ error: 'Campaign is not currently active.' }, 400);
     }
 
-    const angle = ANGLES[Math.floor(Math.random() * ANGLES.length)];
-    const netGuide = NETWORK_GUIDELINES[network] || NETWORK_GUIDELINES.instagram;
-    const styleNote = STYLE_NOTES[style] || STYLE_NOTES.casual;
+    const platform = PLATFORM_PROFILES[network] || PLATFORM_PROFILES.instagram;
+    const flavorDesc = FLAVORS[style] || FLAVORS.casual;
 
-    const prompt = [
-      'You are writing a single, fresh, ready-to-publish social media post for an independent user sharing an advertiser offer.',
-      'Return ONLY the final post text — no preamble, no quotes around the whole response, no markdown labels like "Post:" or "Caption:".',
+    const userPrompt = [
+      `Target platform: ${platform.label}`,
+      `Platform vibe: ${platform.vibe}`,
+      `Platform rules: ${platform.constraints}`,
+      `Random flavor for this post (seed ${variation}): ${flavorDesc}`,
       '',
-      `Platform format: ${netGuide}`,
-      styleNote,
-      `Creative angle for uniqueness (variation #${variation}): ${angle}.`,
-      '',
-      'Advertiser details:',
-      `- Brand: ${campaign.advertiser_name}`,
-      `- Offer Title: ${campaign.title}`,
-      `- Exact Link (MUST include verbatim in the post): ${campaign.target_url}`,
-      campaign.brief ? `- Advertiser Notes: ${campaign.brief}` : '',
+      'What the user is sharing:',
+      `- Brand / Product: ${campaign.advertiser_name}`,
+      `- Title / Offer: ${campaign.title}`,
+      `- Exact URL (must include verbatim): ${campaign.target_url}`,
+      campaign.brief ? `- Advertiser notes: ${campaign.brief}` : '',
       campaign.generation_prompt
-        ? `- Advertiser Custom Generation Prompt (follow closely): ${campaign.generation_prompt}`
+        ? `- Advertiser custom prompt (follow the substance while keeping it genuinely human): ${campaign.generation_prompt}`
         : '',
       '',
-      'Rules:',
-      '- Make this post distinct and natural so different users do not sound identical.',
-      '- Include the exact URL verbatim without modifying or shortening it.',
-      '- Keep it clean, truthful to the provided offer details, and immediately ready to copy-paste.',
+      'Write ONE fresh, natural post right now that actually blends into this platform.',
     ]
       .filter(Boolean)
       .join('\n');
 
-    const { text, model } = await callGemini(apiKey, prompt);
-    let postText = text.replace(/^["']|["']$/g, '').trim();
-
-    if (!postText.includes(campaign.target_url)) {
-      postText = `${postText}\n\n${campaign.target_url}`;
-    }
+    const { text, model } = await callGemini(apiKey, userPrompt);
+    const postText = cleanHumanOutput(text, network, campaign.target_url);
 
     return jsonResponse({
       post_text: postText,
       network,
       style,
-      angle,
       model,
     });
   } catch (err) {
