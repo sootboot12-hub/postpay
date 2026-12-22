@@ -327,6 +327,27 @@ select {
   box-shadow: none;
 }
 
+.support-foot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 10px 4px 4px;
+  font-size: 12.5px;
+  color: var(--ink-soft);
+}
+
+.support-link {
+  color: var(--money);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.support-link:hover {
+  text-decoration: underline;
+}
+
 /* =======================================================================
    TAB 1: TIKTOK FULL-SCREEN VERTICAL JOB FEED
 ======================================================================== */

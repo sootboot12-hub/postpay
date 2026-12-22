@@ -715,6 +715,7 @@ function renderFeed() {
           <button type="button" class="btn-primary-xl" data-go-advertise="1">
             Post an ad →
           </button>
+          <a href="mailto:support@tunl.ac" class="quiet-link">Support · <span class="mono">support@tunl.ac</span></a>
         </div>
       </article>
     `;
@@ -2373,6 +2374,9 @@ function wireEvents() {
   });
   document.getElementById('btn-me-copy-ref')?.addEventListener('click', () => {
     if (state.profile?.referral_code) copyText(state.profile.referral_code, 'Invite code copied');
+  });
+  document.getElementById('btn-copy-support-email')?.addEventListener('click', () => {
+    copyText('support@tunl.ac', 'Support email copied');
   });
   document.getElementById('btn-me-logout')?.addEventListener('click', async () => {
     const btn = document.getElementById('btn-me-logout');
