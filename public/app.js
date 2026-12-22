@@ -29,8 +29,11 @@ const state = {
   editingCampaignId: null,
   payingSubmissionId: null,
   campaigns: [],
+  mySubmissions: [],
   submissions: [],
+  advSubmissionsLoaded: false,
   profile: null,
+  dupCheckSeq: 0,
 };
 
 const DRAFT_CACHE_KEY = 'postpay_ai_drafts_v1';
@@ -189,18 +192,26 @@ async function copyText(text, successMsg = 'Copied!') {
 // ---------------- Data Refresh ----------------
 
 let refreshInFlight = false;
-async function refreshData() {
+async function refreshData({ includeAllSubmissions = false } = {}) {
   if (refreshInFlight) return;
   refreshInFlight = true;
   try {
-    const [campaigns, submissions, profile] = await Promise.all([
+    const needAllSubs = includeAllSubmissions || state.view === 'advertiser';
+    const tasks = [
       store.listCampaigns(),
-      store.listSubmissions(),
+      store.listMySubmissions(),
       store.getPosterProfile(),
-    ]);
-    state.campaigns = campaigns;
-    state.submissions = submissions;
-    state.profile = profile;
+    ];
+    if (needAllSubs) tasks.push(store.listSubmissions(200));
+
+    const results = await Promise.all(tasks);
+    state.campaigns = results[0];
+    state.mySubmissions = results[1];
+    state.profile = results[2];
+    if (needAllSubs) {
+      state.submissions = results[3];
+      state.advSubmissionsLoaded = true;
+    }
     renderAll();
   } catch (err) {
     console.error(err);
@@ -380,8 +391,7 @@ function renderPosterOffers() {
 }
 
 function renderPosterEarnings() {
-  const myKey = store.getPosterKey();
-  const mine = state.submissions.filter((s) => s.poster_key === myKey);
+  const mine = state.mySubmissions;
 
   const paid = mine.filter((s) => s.status === 'paid').reduce((sum, s) => sum + Number(s.payout_amount || 0), 0);
   const pending = mine
@@ -927,6 +937,9 @@ function switchToView(viewName) {
   state.view = viewName;
   renderViewSwitch();
   window.scrollTo({ top: 0, behavior: 'smooth' });
+  if (viewName === 'advertiser' && !state.advSubmissionsLoaded) {
+    refreshData({ includeAllSubmissions: true });
+  }
 }
 
 function wireEvents() {
@@ -1064,11 +1077,12 @@ function wireEvents() {
     loadOrGeneratePostForCurrentNetwork();
   });
 
-  function findDuplicateSubmission(urlStr) {
+  function findLocalDuplicateSubmission(urlStr) {
     const norm = normalizePostUrl(urlStr);
     if (!norm) return null;
+    const pool = state.advSubmissionsLoaded ? state.submissions : state.mySubmissions;
     return (
-      state.submissions.find(
+      pool.find(
         (s) =>
           s.status !== 'rejected' &&
           ((s.normalized_post_url && s.normalized_post_url === norm) ||
@@ -1077,15 +1091,17 @@ function wireEvents() {
     );
   }
 
+  let dupDebounceTimer = null;
   function updateUrlHint() {
     const urlVal = document.getElementById('poster-post-url').value.trim();
     const hint = document.getElementById('poster-url-hint');
     const submitBtn = document.getElementById('btn-submit-post');
     const net = NETWORK_MAP[state.sheetNetworkId];
 
-    const dup = urlVal && isValidHttpUrl(urlVal) ? findDuplicateSubmission(urlVal) : null;
-    if (dup) {
-      hint.textContent = `Already submitted (${dup.status}) — duplicate links are blocked so the same post can't be paid twice.`;
+    clearTimeout(dupDebounceTimer);
+    const localDup = urlVal && isValidHttpUrl(urlVal) ? findLocalDuplicateSubmission(urlVal) : null;
+    if (localDup) {
+      hint.textContent = `Already submitted (${localDup.status}) — duplicate links are blocked so the same post can't be paid twice.`;
       hint.className = 'field-hint text-danger';
       submitBtn.disabled = true;
       return;
@@ -1098,6 +1114,20 @@ function wireEvents() {
     } else {
       hint.textContent = 'Make sure the post is public so the advertiser can verify it.';
       hint.className = 'field-hint';
+    }
+
+    // Fast O(1) indexed check against global submissions (catches links submitted by OTHER users too)
+    if (urlVal && isValidHttpUrl(urlVal)) {
+      const seq = ++state.dupCheckSeq;
+      dupDebounceTimer = setTimeout(async () => {
+        const remoteDup = await store.checkDuplicatePostUrl(urlVal);
+        if (seq !== state.dupCheckSeq) return;
+        if (remoteDup) {
+          hint.textContent = `Already submitted (${remoteDup.status}) — duplicate links are blocked so the same post can't be paid twice.`;
+          hint.className = 'field-hint text-danger';
+          submitBtn.disabled = true;
+        }
+      }, 260);
     }
   }
   document.getElementById('poster-post-url').addEventListener('input', updateUrlHint);
@@ -1116,7 +1146,7 @@ function wireEvents() {
     const btn = document.getElementById('btn-submit-post');
     const postUrl = document.getElementById('poster-post-url').value.trim();
 
-    const dup = findDuplicateSubmission(postUrl);
+    const dup = findLocalDuplicateSubmission(postUrl);
     if (dup) {
       showToast(
         `Duplicate link blocked — this post was already submitted (${dup.status}).`,
@@ -1173,6 +1203,9 @@ function wireEvents() {
     btn.addEventListener('click', () => {
       state.advTab = btn.dataset.advTab;
       renderViewSwitch();
+      if (state.advTab === 'payouts') {
+        refreshData({ includeAllSubmissions: true });
+      }
     });
   });
 

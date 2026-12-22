@@ -1,6 +1,10 @@
 // Supabase Edge Function: postpay-generate-post
-// Generates authentic, human-sounding, platform-native social posts for each
-// poster using the advertiser's campaign details & generation_prompt via Gemini.
+// High-throughput, low-latency human-style social post generator:
+// - Splits traffic across fast flash-lite pools (gemini-3.5-flash-lite minimal + gemini-3.1-flash-lite)
+//   with instant failover & 4.5s timeout guard
+// - In-memory 20s campaign cache (avoids redundant Postgres hits during viral spikes)
+// - Lightweight per-poster burst limiter (prevents quota abuse)
+// - Randomized human-written fallback if all upstream models are rate-limited
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.49.1';
 
@@ -10,80 +14,115 @@ const CORS_HEADERS = {
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
 };
 
-const PLATFORM_PROFILES: Record<string, { label: string; vibe: string; constraints: string }> = {
+const PLATFORM_PROFILES: Record<string, { label: string; rule: string }> = {
   x: {
     label: 'X (Twitter)',
-    vibe: 'Sounds like a real person firing off a quick genuine tweet to their timeline — relaxed, natural phrasing, lowercase or normal sentence case, zero marketer energy.',
-    constraints:
-      'Keep the whole post (including URL) between 90 and 240 characters. Use 0 hashtags unless the advertiser explicitly asks for a specific hashtag. Maximum 1 emoji (prefer 0). Put the URL naturally at the end or inline. Never sound like a press release.',
+    rule: '1-2 short casual lines (90-230 chars total incl URL). 0 hashtags unless advertiser asked for one. Max 1 emoji (prefer 0). Natural timeline vibe.',
   },
   instagram: {
     label: 'Instagram',
-    vibe: 'Sounds like an authentic everyday creator caption — short personal hook on line 1, 1-2 real conversational lines after, warm and unforced.',
-    constraints:
-      'Keep it 2-4 short lines. Max 1-2 subtle emojis total (never emoji chains). Use 0-2 specific hashtags only if natural or requested by the advertiser — never generic spam tags like #explore #trending #fyp. Include the exact URL cleanly.',
+    rule: '2-3 warm creator caption lines. Max 1-2 subtle emojis. 0-2 specific tags only if natural/requested (no #explore #fyp #trending). Include URL cleanly.',
   },
   reddit: {
     label: 'Reddit',
-    vibe: 'Sounds like an actual Redditor sharing something useful in a subreddit — grounded, slightly understated, matter-of-fact, zero hype or promotional fluff.',
-    constraints:
-      'STRICTLY ZERO emojis and ZERO hashtags. Avoid exclamation marks (at most 0-1). 2-4 plain sentences explaining honestly what it is or why it was handy, with the exact URL included naturally.',
+    rule: '2-3 plain, grounded, understated sentences like an actual Redditor. STRICTLY 0 emojis, 0 hashtags, avoid exclamation marks. Include URL naturally.',
   },
   youtube: {
     label: 'YouTube',
-    vibe: 'Sounds like a real YouTuber writing a quick pinned comment or Short description — clear, approachable, direct.',
-    constraints:
-      'Write a short natural 1-line title/hook (no clickbait ALL CAPS), then 1-2 plain lines mentioning the link on its own line. Max 1 emoji. Only use hashtags if the advertiser requested one.',
+    rule: '1 short natural title/hook line (no ALL CAPS clickbait) + 1-2 casual description lines with URL on its own line. Max 1 emoji.',
   },
   linkedin: {
     label: 'LinkedIn',
-    vibe: 'Sounds like a sharp, grounded colleague sharing a genuinely useful link — concise, practical, conversational without cringe "LinkedIn bro" tropes.',
-    constraints:
-      '2-4 crisp short lines. NEVER start with "Excited to share", "I am thrilled", or "Agree?". Max 0-1 emoji. 0-2 relevant tags only if genuinely fitting. Include the exact URL cleanly.',
+    rule: '2-3 crisp grounded colleague lines sharing a useful link. Never start with "Excited to share" or "Agree?". Max 0-1 emoji. Include URL cleanly.',
   },
   threads: {
     label: 'Threads',
-    vibe: 'Sounds like a casual off-the-cuff thought posted to Threads — loose, conversational, like texting a friend.',
-    constraints:
-      '1-3 short sentences (under 260 characters). Zero hashtags unless required by the advertiser. Max 1 emoji (or 0). Drop the exact URL casually.',
+    rule: '1-2 casual off-the-cuff sentences (<240 chars), texting-a-friend tone. 0 hashtags unless requested. Max 1 emoji. Drop URL casually.',
   },
   facebook: {
     label: 'Facebook',
-    vibe: 'Sounds like a normal person sharing a link with friends or a local community group — warm, plain English, zero ad-speak.',
-    constraints:
-      '2-3 natural sentences. Max 1 emoji. No hashtag dumps. Include the exact URL clearly.',
+    rule: '2-3 friendly plain English sentences you would actually share with friends or a local group. Max 1 emoji, no hashtag dumps. Include URL.',
   },
   telegram: {
     label: 'Telegram',
-    vibe: 'Sounds like a real channel admin or group member dropping a useful link — direct, scannable, straight to the point.',
-    constraints:
-      '2-3 crisp lines stating clearly what it is and why it is worth checking, followed by the exact URL on the final line. Max 1 emoji. No hashtags.',
+    rule: '2 crisp scannable lines explaining what it is and why it is worth clicking, with the exact URL on the final line. Max 1 emoji, no hashtags.',
   },
 };
 
 const FLAVORS: Record<string, string> = {
-  casual: 'Relaxed, texting-a-friend voice. Natural rhythm, slightly informal, completely unscripted.',
-  minimal: 'Ultra-brief and understated (1-2 short lines). Let the link do the talking with zero fluff.',
-  'real-find': 'Low-key "came across this today and thought others might like it" energy.',
-  honest: 'Down-to-earth, slightly skeptical-at-first mini reaction ("wasn’t expecting much, actually pretty decent").',
-  playful: 'Light, dry everyday humor or relatable aside — clever and human, never corny puns.',
-  direct: 'Clear, helpful, no-nonsense summary of what the link does and why it is handy.',
-  conversational: 'Casual observation that naturally leads into sharing the link.',
-  curious: 'Simple open-ended remark inviting people to try it or compare notes — never a cheesy rhetorical ad hook.',
+  casual: 'relaxed texting-a-friend tone, slightly informal',
+  minimal: 'ultra-brief 1-2 plain lines, zero fluff',
+  'real-find': 'low-key "found this today and liked it" energy',
+  honest: 'grounded mini-reaction, understated and real',
+  playful: 'light dry everyday humor, never corny',
+  direct: 'clear no-nonsense summary of why the link is handy',
+  conversational: 'natural everyday remark leading into the link',
+  curious: 'casual open-ended note inviting people to try it',
 };
-
 const FLAVOR_KEYS = Object.keys(FLAVORS);
 
-const HUMAN_WRITING_SYSTEM_PROMPT = `You ghostwrite authentic, human-sounding social media posts for real everyday users sharing a link they like.
+const SYSTEM_PROMPT = `Write one authentic, human-sounding social post for an everyday user sharing a link.
+Rules:
+- NEVER use AI cliches ("game-changer", "elevate", "unlock", "delve", "dive into", "level up", "seamless", "hidden gem", "ever wonder", "look no further", "low-key obsessed", "check it out!", "super impressed", "awesome tool").
+- NEVER use em-dashes (—) or en-dashes (–). Use commas, periods, or line breaks.
+- Avoid excessive exclamation marks and generic spam hashtags (#explore #trending #fyp #viral #tech).
+- Never invent fake discounts or facts not in the input.
+- Output ONLY the final post text, no quotes or labels.`;
 
-CRITICAL ANTI-AI RULES (never break these):
-1. NEVER use AI clichés or marketing fluff: "game-changer", "game changer", "elevate", "unlock", "delve", "dive into", "level up", "transform", "revolutionize", "seamless", "look no further", "say goodbye to", "hidden gem", "mind blown", "low-key obsessed", "ever wonder", "trust me", "you won't regret it", "awesome tool", "total breeze", "super impressed", "must-try", "check it out!".
-2. NEVER use em-dashes (—) or en-dashes (–). Real people use commas, periods, line breaks, or simple hyphens.
-3. Avoid overusing exclamation marks. Most sentences should end with a normal period or no punctuation on casual platforms.
-4. NEVER use generic filler hashtags (#explore, #trending, #viral, #fyp, #musttry, #tech, #innovation, #lifestyle). Only include a hashtag if the advertiser explicitly asked for it or if it truly belongs on Instagram.
-5. Vary sentence length naturally. Write like an actual person typing on their phone in 15 seconds — imperfect rhythm, specific details from the prompt, zero copywriter polish.
-6. NEVER invent fake specs, fake discounts, fake prices, or fake personal claims that contradict the advertiser's details.
-7. Output ONLY the final post text — no intro, no quotes wrapping the post, no labels like "Post:" or "Caption:".`;
+// Fast, separate-quota model pool
+interface ModelTarget {
+  model: string;
+  genConfig: Record<string, unknown>;
+}
+
+const FAST_PRIMARY_POOL: ModelTarget[] = [
+  {
+    model: 'gemini-3.5-flash-lite',
+    genConfig: { temperature: 1.0, topP: 0.95, maxOutputTokens: 180, thinkingConfig: { thinkingLevel: 'minimal' } },
+  },
+  {
+    model: 'gemini-3.1-flash-lite',
+    genConfig: { temperature: 1.0, topP: 0.95, maxOutputTokens: 180 },
+  },
+];
+
+const FALLBACK_MODEL: ModelTarget = {
+  model: 'gemini-flash-lite-latest',
+  genConfig: { temperature: 1.0, topP: 0.95, maxOutputTokens: 180 },
+};
+
+// In-memory campaign cache (20s TTL) inside the Edge isolate to slash Postgres reads under heavy load
+interface CachedCampaign {
+  data: {
+    id: string;
+    advertiser_name: string;
+    title: string;
+    target_url: string;
+    brief: string;
+    generation_prompt: string;
+    status: string;
+  };
+  expiresAt: number;
+}
+const campaignCache = new Map<string, CachedCampaign>();
+const CAMPAIGN_TTL_MS = 20_000;
+
+// Simple in-memory per-poster burst guard (max 15 calls per 60s window per isolate)
+const burstMap = new Map<string, { count: number; resetAt: number }>();
+
+function checkBurstLimit(key: string): boolean {
+  if (!key) return true;
+  const now = Date.now();
+  const entry = burstMap.get(key);
+  if (!entry || now > entry.resetAt) {
+    burstMap.set(key, { count: 1, resetAt: now + 60_000 });
+    if (burstMap.size > 2000) burstMap.clear();
+    return true;
+  }
+  if (entry.count >= 15) return false;
+  entry.count += 1;
+  return true;
+}
 
 function jsonResponse(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -92,44 +131,80 @@ function jsonResponse(body: unknown, status = 200) {
   });
 }
 
-async function callGemini(apiKey: string, userPrompt: string) {
-  const models = ['gemini-3.5-flash-lite', 'gemini-flash-lite-latest'];
-  let lastErr = 'Gemini request failed';
+async function getCampaignCached(supabaseUrl: string, serviceKey: string, campaignId: string) {
+  const now = Date.now();
+  const cached = campaignCache.get(campaignId);
+  if (cached && cached.expiresAt > now) {
+    return cached.data;
+  }
 
-  for (const model of models) {
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
+  const supabase = createClient(supabaseUrl, serviceKey);
+  const { data, error } = await supabase
+    .from('postpay_campaigns')
+    .select('id, advertiser_name, title, target_url, brief, generation_prompt, status')
+    .eq('id', campaignId)
+    .single();
+
+  if (error || !data) return null;
+
+  campaignCache.set(campaignId, { data, expiresAt: now + CAMPAIGN_TTL_MS });
+  if (campaignCache.size > 500) campaignCache.clear();
+  return data;
+}
+
+async function callSingleModel(apiKey: string, target: ModelTarget, userPrompt: string, timeoutMs = 4500) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${target.model}:generateContent?key=${encodeURIComponent(apiKey)}`;
     const res = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
+      signal: controller.signal,
       body: JSON.stringify({
-        systemInstruction: {
-          parts: [{ text: HUMAN_WRITING_SYSTEM_PROMPT }],
-        },
+        systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
         contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
-        generationConfig: {
-          temperature: 1.05,
-          topP: 0.95,
-          maxOutputTokens: 280,
-        },
+        generationConfig: target.genConfig,
       }),
     });
 
-    if (res.ok) {
-      const data = await res.json();
-      const parts = data?.candidates?.[0]?.content?.parts || [];
-      const text = parts
-        .filter((p: { text?: string; thought?: boolean }) => typeof p.text === 'string' && !p.thought)
-        .map((p: { text: string }) => p.text)
-        .join('')
-        .trim();
-      if (text) return { text, model };
-    } else {
-      const errText = await res.text();
-      lastErr = `Model ${model} (${res.status}): ${errText.slice(0, 200)}`;
+    if (!res.ok) {
+      throw new Error(`${target.model} HTTP ${res.status}`);
+    }
+
+    const data = await res.json();
+    const parts = data?.candidates?.[0]?.content?.parts || [];
+    const text = parts
+      .filter((p: { text?: string; thought?: boolean }) => typeof p.text === 'string' && !p.thought)
+      .map((p: { text: string }) => p.text)
+      .join('')
+      .trim();
+
+    if (!text) throw new Error(`${target.model} empty text`);
+    return { text, model: target.model };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function generateWithFailover(apiKey: string, userPrompt: string) {
+  // Randomly balance across both ultra-fast pools so we double effective RPM capacity
+  const startIdx = Math.random() < 0.5 ? 0 : 1;
+  const order: ModelTarget[] = [
+    FAST_PRIMARY_POOL[startIdx],
+    FAST_PRIMARY_POOL[1 - startIdx],
+    FALLBACK_MODEL,
+  ];
+
+  let lastErr = '';
+  for (const target of order) {
+    try {
+      return await callSingleModel(apiKey, target, userPrompt, 4500);
+    } catch (err) {
+      lastErr = err instanceof Error ? err.message : String(err);
     }
   }
-
-  throw new Error(lastErr);
+  throw new Error(lastErr || 'All models busy');
 }
 
 function cleanHumanOutput(raw: string, network: string, targetUrl: string): string {
@@ -140,7 +215,6 @@ function cleanHumanOutput(raw: string, network: string, targetUrl: string): stri
     .trim();
 
   if (network === 'reddit') {
-    // Strip stray hashtags on Reddit
     text = text.replace(/(^|\s)#[a-zA-Z0-9_]+/g, '').replace(/[ \t]{2,}/g, ' ').trim();
   }
 
@@ -151,11 +225,28 @@ function cleanHumanOutput(raw: string, network: string, targetUrl: string): stri
   return text;
 }
 
+function buildInstantFallbackPost(
+  camp: { advertiser_name: string; title: string; target_url: string },
+  network: string
+): string {
+  const templates =
+    network === 'reddit'
+      ? [
+          `Sharing this in case anyone else finds it useful: ${camp.title} by ${camp.advertiser_name}. Link: ${camp.target_url}`,
+          `Tried ${camp.advertiser_name} (${camp.title}) earlier today and it worked nicely for what I needed. ${camp.target_url}`,
+        ]
+      : [
+          `tried ${camp.advertiser_name} today for ${camp.title.toLowerCase()}, pretty neat honestly ${camp.target_url}`,
+          `came across ${camp.advertiser_name} (${camp.title}) and thought it was worth sharing ${camp.target_url}`,
+          `if you haven't seen ${camp.advertiser_name} yet, worth a quick look: ${camp.target_url}`,
+        ];
+  return templates[Math.floor(Math.random() * templates.length)];
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: CORS_HEADERS });
   }
-
   if (req.method !== 'POST') {
     return jsonResponse({ error: 'Method not allowed' }, 405);
   }
@@ -165,13 +256,10 @@ Deno.serve(async (req: Request) => {
     const supabaseUrl = Deno.env.get('SUPABASE_URL') || '';
     const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
 
-    if (!apiKey) {
-      return jsonResponse({ error: 'POSTPAY_GEMINI_API_KEY secret is not configured.' }, 500);
-    }
-
     const body = await req.json();
     const campaignId = String(body?.campaign_id || '').trim();
     const network = String(body?.network || 'instagram').trim().toLowerCase();
+    const posterKey = String(body?.poster_key || '').trim();
     const requestedStyle = String(body?.style || 'random').trim().toLowerCase();
     const style =
       requestedStyle === 'random' || !FLAVORS[requestedStyle]
@@ -179,57 +267,56 @@ Deno.serve(async (req: Request) => {
         : requestedStyle;
     const variation = Number(body?.variation || Math.floor(Math.random() * 10000) + 1);
 
-    if (!campaignId) {
-      return jsonResponse({ error: 'campaign_id is required.' }, 400);
+    if (!campaignId) return jsonResponse({ error: 'campaign_id is required.' }, 400);
+    if (!checkBurstLimit(posterKey)) {
+      return jsonResponse({ error: 'Slow down a little — try again in a few seconds.' }, 429);
     }
 
-    const supabase = createClient(supabaseUrl, serviceKey);
-    const { data: campaign, error: campErr } = await supabase
-      .from('postpay_campaigns')
-      .select('id, advertiser_name, title, target_url, brief, generation_prompt, networks, status')
-      .eq('id', campaignId)
-      .single();
-
-    if (campErr || !campaign) {
-      return jsonResponse({ error: 'Campaign not found.' }, 404);
-    }
-
+    const campaign = await getCampaignCached(supabaseUrl, serviceKey, campaignId);
+    if (!campaign) return jsonResponse({ error: 'Campaign not found.' }, 404);
     if (campaign.status !== 'active') {
       return jsonResponse({ error: 'Campaign is not currently active.' }, 400);
     }
 
-    const platform = PLATFORM_PROFILES[network] || PLATFORM_PROFILES.instagram;
-    const flavorDesc = FLAVORS[style] || FLAVORS.casual;
+    if (!apiKey) {
+      return jsonResponse({
+        post_text: buildInstantFallbackPost(campaign, network),
+        network,
+        style,
+        model: 'template-fallback',
+      });
+    }
 
+    const platform = PLATFORM_PROFILES[network] || PLATFORM_PROFILES.instagram;
     const userPrompt = [
-      `Target platform: ${platform.label}`,
-      `Platform vibe: ${platform.vibe}`,
-      `Platform rules: ${platform.constraints}`,
-      `Random flavor for this post (seed ${variation}): ${flavorDesc}`,
-      '',
-      'What the user is sharing:',
-      `- Brand / Product: ${campaign.advertiser_name}`,
-      `- Title / Offer: ${campaign.title}`,
-      `- Exact URL (must include verbatim): ${campaign.target_url}`,
-      campaign.brief ? `- Advertiser notes: ${campaign.brief}` : '',
-      campaign.generation_prompt
-        ? `- Advertiser custom prompt (follow the substance while keeping it genuinely human): ${campaign.generation_prompt}`
-        : '',
-      '',
-      'Write ONE fresh, natural post right now that actually blends into this platform.',
+      `Platform: ${platform.label} (${platform.rule})`,
+      `Flavor (#${variation}): ${FLAVORS[style]}`,
+      `Brand: ${campaign.advertiser_name}`,
+      `Offer: ${campaign.title}`,
+      `URL (include verbatim): ${campaign.target_url}`,
+      campaign.brief ? `Notes: ${campaign.brief}` : '',
+      campaign.generation_prompt ? `Custom prompt: ${campaign.generation_prompt}` : '',
     ]
       .filter(Boolean)
       .join('\n');
 
-    const { text, model } = await callGemini(apiKey, userPrompt);
-    const postText = cleanHumanOutput(text, network, campaign.target_url);
-
-    return jsonResponse({
-      post_text: postText,
-      network,
-      style,
-      model,
-    });
+    try {
+      const { text, model } = await generateWithFailover(apiKey, userPrompt);
+      return jsonResponse({
+        post_text: cleanHumanOutput(text, network, campaign.target_url),
+        network,
+        style,
+        model,
+      });
+    } catch {
+      // Never leave a user stuck during a huge traffic surge
+      return jsonResponse({
+        post_text: buildInstantFallbackPost(campaign, network),
+        network,
+        style,
+        model: 'template-fallback',
+      });
+    }
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     return jsonResponse({ error: message || 'Failed to generate post' }, 500);

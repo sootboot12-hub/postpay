@@ -516,17 +516,14 @@ export class PostPayStore {
   subscribeRealtime() {
     if (!this.supabase) return;
     this.disconnectRealtime();
+    // Subscribe to campaign changes (low volume); submissions refresh on action/tab switch
+    // so thousands of concurrent posters don't amplify realtime traffic.
     this.realtimeChannel = this.supabase
       .channel('postpay-live')
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'postpay_campaigns' },
         () => this.emitChange('realtime:campaigns')
-      )
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'postpay_submissions' },
-        () => this.emitChange('realtime:submissions')
       )
       .subscribe();
   }
@@ -899,13 +896,62 @@ export class PostPayStore {
 
   // -------------------- Submissions & Payouts --------------------
 
-  async listSubmissions() {
+  // Fast scoped query for Poster view: fetches ONLY this user's own submissions
+  async listMySubmissions() {
+    const posterKey = this.getPosterKey();
     if (this.mode === 'supabase') {
       if (!this.schemaReady) return [];
       const { data, error } = await this.supabase
         .from('postpay_submissions')
         .select('*, campaign:postpay_campaigns(id, advertiser_name, title, target_url)')
-        .order('created_at', { ascending: false });
+        .eq('poster_key', posterKey)
+        .order('created_at', { ascending: false })
+        .limit(100);
+      if (error) throw new Error(error.message);
+      return (data || []).map((s) => ({
+        ...s,
+        payout_amount: Number(s.payout_amount),
+      }));
+    }
+    const all = await this.listSubmissions();
+    return all.filter((s) => s.poster_key === posterKey);
+  }
+
+  // O(1) indexed duplicate check against PostgreSQL partial unique index
+  async checkDuplicatePostUrl(urlStr) {
+    const norm = normalizePostUrl(urlStr);
+    if (!norm) return null;
+    if (this.mode === 'supabase') {
+      if (!this.schemaReady) return null;
+      const { data, error } = await this.supabase
+        .from('postpay_submissions')
+        .select('id, status')
+        .eq('normalized_post_url', norm)
+        .neq('status', 'rejected')
+        .limit(1);
+      if (error) return null;
+      return data && data[0] ? data[0] : null;
+    }
+    const state = readDemoState();
+    return (
+      state.submissions.find(
+        (s) =>
+          s.status !== 'rejected' &&
+          ((s.normalized_post_url && s.normalized_post_url === norm) ||
+            normalizePostUrl(s.post_url) === norm)
+      ) || null
+    );
+  }
+
+  // Full submissions list (loaded on demand in Advertiser Review & Pay view)
+  async listSubmissions(limit = 200) {
+    if (this.mode === 'supabase') {
+      if (!this.schemaReady) return [];
+      const { data, error } = await this.supabase
+        .from('postpay_submissions')
+        .select('*, campaign:postpay_campaigns(id, advertiser_name, title, target_url)')
+        .order('created_at', { ascending: false })
+        .limit(limit);
       if (error) throw new Error(error.message);
       return (data || []).map((s) => ({
         ...s,
