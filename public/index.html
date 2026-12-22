@@ -651,22 +651,33 @@
 
             <form id="signup-form" class="form-stack" novalidate>
               <div class="field">
-                <label for="signup-email">Email</label>
-                <input id="signup-email" name="email" type="email" class="input-big" required placeholder="you@example.com" autocomplete="email" />
+                <label for="signup-username">Username</label>
+                <input
+                  id="signup-username"
+                  name="username"
+                  type="text"
+                  class="input-big mono"
+                  required
+                  minlength="3"
+                  maxlength="24"
+                  placeholder="pick_a_username"
+                  autocomplete="username"
+                  autocapitalize="none"
+                  spellcheck="false"
+                />
               </div>
               <div class="field">
                 <label for="signup-password">Password</label>
-                <input id="signup-password" name="password" type="password" class="input-big" required minlength="6" placeholder="At least 6 characters" autocomplete="new-password" />
-              </div>
-              <div class="stack-tight" id="signup-upi-fields">
-                <div class="field">
-                  <label for="signup-name">Your name <span class="opt">(optional)</span></label>
-                  <input id="signup-name" name="full_name" type="text" class="input-big" placeholder="Your full name" autocomplete="name" />
-                </div>
-                <div class="field">
-                  <label for="signup-upi">UPI ID <span class="opt">(optional)</span></label>
-                  <input id="signup-upi" name="upi_id" type="text" class="input-big mono" placeholder="yourname@okicici" autocomplete="off" spellcheck="false" />
-                </div>
+                <input
+                  id="signup-password"
+                  name="password"
+                  type="password"
+                  class="input-big"
+                  required
+                  minlength="6"
+                  placeholder="At least 6 characters"
+                  autocomplete="new-password"
+                />
               </div>
               <button type="submit" class="btn-primary-xl" id="btn-signup-submit">
                 Create account
@@ -675,12 +686,30 @@
 
             <form id="login-form" class="form-stack hidden" novalidate>
               <div class="field">
-                <label for="login-email">Email</label>
-                <input id="login-email" name="email" type="email" class="input-big" required placeholder="you@example.com" autocomplete="email" />
+                <label for="login-username">Username</label>
+                <input
+                  id="login-username"
+                  name="username"
+                  type="text"
+                  class="input-big mono"
+                  required
+                  placeholder="your_username"
+                  autocomplete="username"
+                  autocapitalize="none"
+                  spellcheck="false"
+                />
               </div>
               <div class="field">
                 <label for="login-password">Password</label>
-                <input id="login-password" name="password" type="password" class="input-big" required placeholder="Your password" autocomplete="current-password" />
+                <input
+                  id="login-password"
+                  name="password"
+                  type="password"
+                  class="input-big"
+                  required
+                  placeholder="Your password"
+                  autocomplete="current-password"
+                />
               </div>
               <button type="submit" class="btn-primary-xl" id="btn-login-submit">
                 Log in

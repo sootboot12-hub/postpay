@@ -1337,9 +1337,9 @@ function clearLocalUserInputs() {
     'upi-id',
     'sheet-upi-name',
     'sheet-upi-id',
-    'signup-name',
-    'signup-upi',
+    'signup-username',
     'signup-password',
+    'login-username',
     'login-password',
     'claim-ref-input',
   ]) {
@@ -1348,28 +1348,18 @@ function clearLocalUserInputs() {
   }
 }
 
-function openAuthSheet({ tab = 'signup', note = '', hideSignupUpi = false, onAuthed = null } = {}) {
+function openAuthSheet({ tab = 'signup', note = '', onAuthed = null } = {}) {
   state.authOpen = true;
   state.authTab = tab;
   state.authContextNote = note;
-  state.authHideSignupUpi = hideSignupUpi;
   state.pendingAfterAuth = typeof onAuthed === 'function' ? onAuthed : null;
-
-  if (!store.isAuthenticated() && !hideSignupUpi) {
-    const nameEl = document.getElementById('signup-name');
-    const upiEl = document.getElementById('signup-upi');
-    const existingName = state.profile?.full_name || document.getElementById('upi-full-name')?.value?.trim() || '';
-    const existingUpi = state.profile?.upi_id || document.getElementById('upi-id')?.value?.trim() || '';
-    if (nameEl && !nameEl.value && existingName) nameEl.value = existingName;
-    if (upiEl && !upiEl.value && existingUpi) upiEl.value = existingUpi;
-  }
 
   renderAuthUI();
   setOverlayOpen(document.getElementById('auth-sheet'), true);
   requestAnimationFrame(() => syncTabIndicator(document.querySelector('[data-tab-bar="auth"]'), false));
 
   setTimeout(() => {
-    const target = document.getElementById(state.authTab === 'login' ? 'login-email' : 'signup-email');
+    const target = document.getElementById(state.authTab === 'login' ? 'login-username' : 'signup-username');
     target?.focus();
   }, 80);
 }
@@ -1383,7 +1373,7 @@ function closeAuthSheet({ clearPending = true } = {}) {
 function renderAuthUI() {
   const authed = store.isAuthenticated();
   const isPremium = Boolean(state.profile?.is_premium);
-  const email = store.getUserEmail();
+  const username = store.getUsername();
 
   // Bottom nav "Me" dot & label
   const navDot = document.getElementById('top-auth-dot');
@@ -1391,7 +1381,7 @@ function renderAuthUI() {
   navDot?.classList.toggle('hidden', !authed);
   if (navLabel) {
     navLabel.textContent = authed
-      ? (state.profile?.full_name || '').trim().split(/\s+/)[0] || 'Me'
+      ? (state.profile?.full_name || '').trim().split(/\s+/)[0] || username || 'Me'
       : 'Me';
   }
 
@@ -1405,7 +1395,7 @@ function renderAuthUI() {
 
   if (authed) {
     const meEmail = document.getElementById('me-email');
-    if (meEmail) meEmail.textContent = email || 'Signed in';
+    if (meEmail) meEmail.textContent = username ? `@${username}` : 'Signed in';
     document.getElementById('me-premium-pill')?.classList.toggle('hidden', !isPremium);
     const refCode = state.profile?.referral_code || '';
     document.getElementById('me-ref-row')?.classList.toggle('hidden', !refCode);
@@ -1430,7 +1420,6 @@ function renderAuthUI() {
   loginTab?.setAttribute('aria-selected', String(state.authTab === 'login'));
   document.getElementById('signup-form')?.classList.toggle('hidden', state.authTab !== 'signup');
   document.getElementById('login-form')?.classList.toggle('hidden', state.authTab !== 'login');
-  document.getElementById('signup-upi-fields')?.classList.toggle('hidden', state.authHideSignupUpi);
   requestAnimationFrame(() => syncTabIndicator(document.querySelector('[data-tab-bar="auth"]'), true));
 }
 
@@ -2479,7 +2468,7 @@ function wireEvents() {
     btn.addEventListener('click', () => {
       state.authTab = btn.dataset.authTab;
       renderAuthUI();
-      const target = document.getElementById(state.authTab === 'login' ? 'login-email' : 'signup-email');
+      const target = document.getElementById(state.authTab === 'login' ? 'login-username' : 'signup-username');
       target?.focus();
     });
   });
@@ -2502,20 +2491,12 @@ function wireEvents() {
     const btn = document.getElementById('btn-signup-submit');
     btn.disabled = true;
     try {
-      const res = await store.signUp({
-        email: form.email.value,
+      await store.signUp({
+        username: form.username.value,
         password: form.password.value,
-        full_name: state.authHideSignupUpi ? '' : form.full_name.value,
-        upi_id: state.authHideSignupUpi ? '' : form.upi_id.value,
-        upi_app: 'Google Pay',
       });
       form.password.value = '';
-      if (res.needsConfirmation) {
-        closeAuthSheet({ clearPending: true });
-        showToast('Check your email to confirm, then log in.', 'warn');
-        return;
-      }
-      await finishAuthSuccess('Account created');
+      await finishAuthSuccess(`Welcome @${store.getUsername()}`);
     } catch (err) {
       showToast(err.message, 'error');
     } finally {
@@ -2529,9 +2510,9 @@ function wireEvents() {
     const btn = document.getElementById('btn-login-submit');
     btn.disabled = true;
     try {
-      await store.signIn({ email: form.email.value, password: form.password.value });
+      await store.signIn({ username: form.username.value, password: form.password.value });
       form.password.value = '';
-      await finishAuthSuccess('Logged in');
+      await finishAuthSuccess(`Logged in as @${store.getUsername()}`);
     } catch (err) {
       showToast(err.message, 'error');
     } finally {

@@ -112,11 +112,29 @@ export const SOCIAL_NETWORKS = [
 export const NETWORK_MAP = Object.fromEntries(SOCIAL_NETWORKS.map((n) => [n.id, n]));
 
 export const UPI_REGEX = /^[a-zA-Z0-9._-]{2,256}@[a-zA-Z]{2,64}$/;
-export const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+export const USERNAME_REGEX = /^[a-z0-9_][a-z0-9._]{2,23}$/;
 export const REFERRAL_COMMISSION_RATE = 0.005;
+const INTERNAL_AUTH_DOMAIN = 'u.tunl.ac';
 
-export function isValidEmail(value) {
-  return EMAIL_REGEX.test(String(value || '').trim());
+export function normalizeUsername(value) {
+  return String(value || '')
+    .trim()
+    .replace(/^@+/, '')
+    .toLowerCase();
+}
+
+export function isValidUsername(value) {
+  return USERNAME_REGEX.test(normalizeUsername(value));
+}
+
+function usernameToAuthEmail(usernameOrEmail, { allowEmail = false } = {}) {
+  const raw = String(usernameOrEmail || '').trim().toLowerCase();
+  if (allowEmail && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(raw)) {
+    return raw;
+  }
+  const clean = normalizeUsername(raw);
+  if (!USERNAME_REGEX.test(clean)) return '';
+  return `${clean}@${INTERNAL_AUTH_DOMAIN}`;
 }
 
 export function normalizeReferralCode(code) {
@@ -224,6 +242,17 @@ export class PostPayStore {
 
   getUserId() {
     return this.isAuthenticated() ? this.user.id : null;
+  }
+
+  getUsername() {
+    if (!this.isAuthenticated()) return '';
+    const metaUser = normalizeUsername(this.user.user_metadata?.username || '');
+    if (metaUser) return metaUser;
+    const email = String(this.user.email || '').toLowerCase();
+    if (email.endsWith(`@${INTERNAL_AUTH_DOMAIN}`)) {
+      return email.slice(0, -(INTERNAL_AUTH_DOMAIN.length + 1));
+    }
+    return email.split('@')[0] || '';
   }
 
   getUserEmail() {
@@ -390,32 +419,31 @@ export class PostPayStore {
     this.realtimeChannel = null;
   }
 
-  // -------------------- Account Auth --------------------
+  // -------------------- Account Auth (Username + Password) --------------------
 
-  async signUp({ email, password, full_name = '', upi_id = '', upi_app = 'Google Pay' }) {
+  async signUp({ username, password }) {
     if (!this.supabase) throw new Error('Service is unavailable.');
-    const cleanEmail = String(email || '').trim().toLowerCase();
+    const cleanUser = normalizeUsername(username);
     const cleanPassword = String(password || '');
-    const cleanName = String(full_name || '').trim();
-    const cleanUpi = String(upi_id || '').trim().toLowerCase();
-    const cleanApp = String(upi_app || 'Google Pay').trim();
 
-    if (!isValidEmail(cleanEmail)) throw new Error('Enter a valid email address.');
-    if (cleanPassword.length < 6) throw new Error('Password must be at least 6 characters.');
-    if ((cleanName || cleanUpi) && (cleanName.length < 2 || !isValidUpiId(cleanUpi))) {
-      throw new Error('Enter both your name and a valid UPI ID (or leave both blank for now).');
+    if (!isValidUsername(cleanUser)) {
+      throw new Error('Username must be 3–24 characters (letters, numbers, _ or .).');
+    }
+    if (cleanPassword.length < 6) {
+      throw new Error('Password must be at least 6 characters.');
     }
 
+    const authEmail = usernameToAuthEmail(cleanUser);
     this._suppressAuthEmit = true;
     try {
       const { data, error } = await this.supabase.auth.signUp({
-        email: cleanEmail,
+        email: authEmail,
         password: cleanPassword,
-        options: cleanName ? { data: { full_name: cleanName } } : undefined,
+        options: { data: { username: cleanUser } },
       });
       if (error) {
         if (/already registered|already exists/i.test(error.message)) {
-          throw new Error('An account with this email already exists. Log in instead.');
+          throw new Error(`Username @${cleanUser} is already taken. Try another or log in.`);
         }
         throw new Error(error.message);
       }
@@ -423,40 +451,34 @@ export class PostPayStore {
       const session = data?.session || null;
       const u = session?.user || data?.user || null;
       this.user = isRealSupabaseUser(u) ? u : null;
-
-      if (session && this.isAuthenticated() && cleanName && cleanUpi) {
-        await this.savePosterProfile({
-          full_name: cleanName,
-          upi_id: cleanUpi,
-          upi_app: cleanApp,
-          phone: '',
-        });
-      }
-
-      return { user: this.user, session, needsConfirmation: !session };
+      return { user: this.user, session };
     } finally {
       this._suppressAuthEmit = false;
       this.emitChange('auth');
     }
   }
 
-  async signIn({ email, password }) {
+  async signIn({ username, password }) {
     if (!this.supabase) throw new Error('Service is unavailable.');
-    const cleanEmail = String(email || '').trim().toLowerCase();
+    const authEmail = usernameToAuthEmail(username, { allowEmail: true });
     const cleanPassword = String(password || '');
 
-    if (!isValidEmail(cleanEmail)) throw new Error('Enter a valid email address.');
-    if (!cleanPassword) throw new Error('Enter your password.');
+    if (!authEmail) {
+      throw new Error('Enter a valid username (3–24 characters).');
+    }
+    if (!cleanPassword) {
+      throw new Error('Enter your password.');
+    }
 
     this._suppressAuthEmit = true;
     try {
       const { data, error } = await this.supabase.auth.signInWithPassword({
-        email: cleanEmail,
+        email: authEmail,
         password: cleanPassword,
       });
       if (error) {
         if (/invalid login credentials/i.test(error.message)) {
-          throw new Error('Incorrect email or password.');
+          throw new Error('Incorrect username or password.');
         }
         throw new Error(error.message);
       }
