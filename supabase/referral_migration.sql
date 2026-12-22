@@ -268,12 +268,7 @@ begin
     raise exception 'Invalid payout rate configured for %.', p_network;
   end if;
 
-  if v_campaign.remaining_budget < v_rate then
-    raise exception 'Campaign budget remaining (₹%) is lower than the ₹% payout for %.',
-      v_campaign.remaining_budget, v_rate, p_network;
-  end if;
-
-  -- Check poster profile & bind referral code if supplied and unbound
+  -- Check poster profile & bind referral code if supplied and unbound BEFORE budget check
   select * into v_poster
   from public.postpay_poster_profiles
   where poster_key = v_clean_key
@@ -301,6 +296,16 @@ begin
         v_ref_key := v_referrer.poster_key;
         v_commission := greatest(0.01, round(v_rate * 0.005, 2));
       end if;
+    end if;
+  end if;
+
+  if v_campaign.remaining_budget < (v_rate + v_commission) then
+    if v_commission > 0 then
+      raise exception 'Campaign budget remaining (₹%) is lower than ₹% total (₹% payout + ₹% referral bonus) for %.',
+        v_campaign.remaining_budget, (v_rate + v_commission), v_rate, v_commission, p_network;
+    else
+      raise exception 'Campaign budget remaining (₹%) is lower than the ₹% payout for %.',
+        v_campaign.remaining_budget, v_rate, p_network;
     end if;
   end if;
 
@@ -390,6 +395,7 @@ declare
   v_sub public.postpay_submissions%rowtype;
   v_campaign public.postpay_campaigns%rowtype;
   v_min_rate numeric(12, 2);
+  v_total_cost numeric(12, 2);
   v_new_remaining numeric(12, 2);
   v_new_campaign_status text;
 begin
@@ -411,6 +417,9 @@ begin
   where id = v_sub.campaign_id
   for update;
 
+  -- Total cost deducted from advertiser budget = poster payout + 0.5% referral bonus
+  v_total_cost := v_sub.payout_amount + coalesce(v_sub.referral_commission, 0);
+
   if p_action = 'reject' then
     if v_sub.status = 'paid' then
       raise exception 'Cannot reject a submission that has already been paid.';
@@ -418,7 +427,7 @@ begin
 
     if v_sub.status = 'approved' then
       update public.postpay_campaigns
-      set remaining_budget = least(total_budget, remaining_budget + v_sub.payout_amount),
+      set remaining_budget = least(total_budget, remaining_budget + v_total_cost),
           status = case when status = 'completed' then 'active' else status end
       where id = v_campaign.id;
     end if;
@@ -454,12 +463,17 @@ begin
   end if;
 
   if v_sub.status = 'pending' then
-    if v_campaign.remaining_budget < v_sub.payout_amount then
-      raise exception 'Insufficient remaining campaign budget (₹%) to cover ₹% payout.',
-        v_campaign.remaining_budget, v_sub.payout_amount;
+    if v_campaign.remaining_budget < v_total_cost then
+      if coalesce(v_sub.referral_commission, 0) > 0 then
+        raise exception 'Insufficient remaining campaign budget (₹%) to cover ₹% total (₹% payout + ₹% referral bonus).',
+          v_campaign.remaining_budget, v_total_cost, v_sub.payout_amount, v_sub.referral_commission;
+      else
+        raise exception 'Insufficient remaining campaign budget (₹%) to cover ₹% payout.',
+          v_campaign.remaining_budget, v_sub.payout_amount;
+      end if;
     end if;
 
-    v_new_remaining := v_campaign.remaining_budget - v_sub.payout_amount;
+    v_new_remaining := v_campaign.remaining_budget - v_total_cost;
 
     select min(value::numeric) into v_min_rate
     from jsonb_each_text(v_campaign.networks);

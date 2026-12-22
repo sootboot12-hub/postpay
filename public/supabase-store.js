@@ -1258,9 +1258,22 @@ export class PostPayStore {
     if (!Number.isFinite(rate) || rate <= 0) {
       throw new Error(`${NETWORK_MAP[network].name} is not enabled for this advertiser.`);
     }
-    if (campaign.remaining_budget < rate) {
+    const posterProfile = state.profiles?.[posterKey] || null;
+    const refProfile = posterProfile?.referred_by_poster_key
+      ? state.profiles?.[posterProfile.referred_by_poster_key]
+      : null;
+    const validRef =
+      refProfile && refProfile.poster_key !== posterKey && refProfile.upi_id !== cleanUpi
+        ? refProfile
+        : null;
+    const refCommission = validRef ? computeReferralCommission(rate) : 0;
+    const totalCost = Math.round((rate + refCommission) * 100) / 100;
+
+    if (campaign.remaining_budget < totalCost) {
       throw new Error(
-        `Campaign remaining budget (₹${campaign.remaining_budget}) is too low for ₹${rate}.`
+        refCommission > 0
+          ? `Campaign remaining budget (₹${campaign.remaining_budget}) is too low for ₹${totalCost} (₹${rate} payout + ₹${refCommission} referral bonus).`
+          : `Campaign remaining budget (₹${campaign.remaining_budget}) is too low for ₹${rate}.`
       );
     }
     const normUrl = normalizePostUrl(cleanUrl);
@@ -1275,16 +1288,6 @@ export class PostPayStore {
         `Duplicate link detected: this post has already been submitted (status: ${duplicate.status}). Same link cannot be paid twice.`
       );
     }
-
-    const posterProfile = state.profiles?.[posterKey] || null;
-    const refProfile = posterProfile?.referred_by_poster_key
-      ? state.profiles?.[posterProfile.referred_by_poster_key]
-      : null;
-    const validRef =
-      refProfile && refProfile.poster_key !== posterKey && refProfile.upi_id !== cleanUpi
-        ? refProfile
-        : null;
-    const refCommission = validRef ? computeReferralCommission(rate) : 0;
 
     const sub = {
       id: makeUuid(),
@@ -1358,12 +1361,15 @@ export class PostPayStore {
     const campaign = state.campaigns.find((c) => c.id === sub.campaign_id);
     if (!campaign) throw new Error('Campaign not found.');
 
+    const totalCost =
+      Math.round((Number(sub.payout_amount || 0) + Number(sub.referral_commission || 0)) * 100) / 100;
+
     if (action === 'reject') {
       if (sub.status === 'paid') throw new Error('Paid submissions cannot be rejected.');
       if (sub.status === 'approved') {
         campaign.remaining_budget = Math.min(
           campaign.total_budget,
-          Math.round((campaign.remaining_budget + sub.payout_amount) * 100) / 100
+          Math.round((campaign.remaining_budget + totalCost) * 100) / 100
         );
         if (campaign.status === 'completed') campaign.status = 'active';
       }
@@ -1380,13 +1386,15 @@ export class PostPayStore {
         throw new Error('Rejected submissions cannot be approved or paid.');
       }
       if (sub.status === 'pending') {
-        if (campaign.remaining_budget < sub.payout_amount) {
+        if (campaign.remaining_budget < totalCost) {
           throw new Error(
-            `Insufficient remaining budget (₹${campaign.remaining_budget}) for ₹${sub.payout_amount} payout.`
+            sub.referral_commission > 0
+              ? `Insufficient remaining budget (₹${campaign.remaining_budget}) for ₹${totalCost} total (₹${sub.payout_amount} payout + ₹${sub.referral_commission} referral bonus).`
+              : `Insufficient remaining budget (₹${campaign.remaining_budget}) for ₹${sub.payout_amount} payout.`
           );
         }
         campaign.remaining_budget =
-          Math.round((campaign.remaining_budget - sub.payout_amount) * 100) / 100;
+          Math.round((campaign.remaining_budget - totalCost) * 100) / 100;
         const rates = Object.values(campaign.networks).map(Number).filter((r) => r > 0);
         const minRate = rates.length ? Math.min(...rates) : 0;
         if (campaign.remaining_budget < minRate) {

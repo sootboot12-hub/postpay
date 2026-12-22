@@ -877,8 +877,8 @@ function renderBudgetLine() {
     const maxPosts = Math.floor(budget / minR);
     line.textContent =
       minPosts === maxPosts
-        ? `Covers ~${minPosts} posts.`
-        : `Covers ~${minPosts}–${maxPosts} posts across ${rates.length} networks.`;
+        ? `Covers ~${minPosts} posts (0.5% referral bonus also comes from budget).`
+        : `Covers ~${minPosts}–${maxPosts} posts across ${rates.length} networks (0.5% referral bonus included in budget).`;
     err.classList.add('hidden');
   }
 }
@@ -967,7 +967,7 @@ function renderAdvertiserPayouts() {
               ? `
                 <div class="ref-adv-line">
                   <span>
-                    Ref 0.5%: <strong class="mono text-money">${formatINR(refEarn.commission_amount)}</strong>
+                    Ref 0.5% (from budget): <strong class="mono text-money">${formatINR(refEarn.commission_amount)}</strong>
                     → <span class="mono">${escapeHtml(refEarn.referrer_upi_id)}</span>
                     <span class="status-tag tag-${escapeHtml(refEarn.status)}" style="margin-left:4px">${escapeHtml(refEarn.status)}</span>
                   </span>
