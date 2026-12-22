@@ -1,5 +1,5 @@
 // Supabase Edge Function: postpay-generate-post
-// Anti-slop, high-throughput, platform-native social post generator.
+// Human-sounding, anti-marketer, high-throughput social post generator.
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.49.1';
 
@@ -12,59 +12,61 @@ const CORS_HEADERS = {
 const PLATFORM_PROFILES: Record<string, { label: string; rule: string }> = {
   x: {
     label: 'X (Twitter)',
-    rule: '1-2 short casual lines (80-220 chars total including URL). Zero hashtags unless explicitly asked by the advertiser. Zero emojis (or at most 1). Sound like a normal tweet.',
+    rule: '1 short casual line (50-170 chars total including URL). Lowercase or relaxed casing is fine. Zero hashtags unless required. Zero emojis (or max 1). Stop right after the thought + link.',
   },
   instagram: {
     label: 'Instagram',
-    rule: '2-3 short natural lines like a real person captioning a reel or story. Zero or 1 subtle emoji. Only use hashtags if the advertiser asked for a specific one. Include the URL cleanly.',
+    rule: '1-2 short offhand lines like a normal person captioning a story or reel. Max 1 subtle emoji or none. Only use a hashtag if explicitly required. Drop the URL cleanly.',
   },
   reddit: {
     label: 'Reddit',
-    rule: '2-3 plain, understated sentences written like a real Redditor. Strictly ZERO emojis, ZERO hashtags, zero hype or exclamation marks. Include the URL naturally.',
+    rule: '1-2 short, blunt, everyday sentences like a real Redditor commenting or posting. Strictly ZERO emojis, ZERO hashtags, ZERO exclamation marks, ZERO sales pitch or "worth a look" closer. Drop the URL naturally.',
   },
   youtube: {
     label: 'YouTube',
-    rule: 'One natural non-clickbait line + 1-2 plain description lines with the URL on its own line. No ALL CAPS, max 0-1 emoji.',
+    rule: 'One plain non-clickbait line + the URL on the next line (max 1 extra short factual line). No ALL CAPS, no hype, no sponsor-read phrasing.',
   },
   linkedin: {
     label: 'LinkedIn',
-    rule: '2-3 crisp, plain sentences sharing a useful link with peers. Never start with "Excited to share", "I am thrilled", or "Agree?". No emojis, no bro-speak. Include the URL.',
+    rule: 'Normal capitalization, 1-2 plain direct sentences like an actual builder or worker sharing a useful link with peers. No "Excited to share", no humblebrag, no emojis, no buzzwords, no closing CTA. Include the URL.',
   },
   threads: {
     label: 'Threads',
-    rule: '1-2 loose conversational sentences (<220 chars), texting-a-friend tone. Zero hashtags unless requested. Max 0-1 emoji. Drop the URL casually.',
+    rule: '1 loose conversational line (<170 chars), texting-a-friend energy. Lowercase fine. Zero hashtags unless required. Zero CTA. Drop the URL casually.',
   },
   facebook: {
     label: 'Facebook',
-    rule: '2-3 normal everyday sentences you would actually share with friends or a local group. Zero marketer language, no hashtags. Include the URL.',
+    rule: '1-2 normal sentences you would drop in a friends or neighborhood group. Zero brand-page language, zero hashtags unless required. Include the URL.',
   },
   telegram: {
     label: 'Telegram',
-    rule: '1-2 direct factual lines stating what the link does, followed by the exact URL on the final line. Zero fluff, zero hashtags.',
+    rule: '1 blunt factual line saying what the link does in plain words, followed by the exact URL on the next line. Zero fluff, zero hashtags.',
   },
 };
 
-// Diverse structural openings so generated posts never fall into repetitive LLM openers
-const OPENERS = [
-  'Start directly with the specific activity, problem, or use-case (do NOT start with "I" or "Just" or "Finally").',
-  'Start with a short casual lowercase observation or fragment.',
-  'Start by naming the site/brand directly in plain English.',
-  'Start with a dry, understated one-liner about how it saved time or surprised you.',
-  'Start like you are replying to a friend who asked for a recommendation.',
-  'Start with a concrete detail from the offer, keep the whole post brief and matter-of-fact.',
+const ANGLES = [
+  'React casually to messing around with it out of boredom or curiosity. 1 short sentence + URL, stop immediately.',
+  'Ask a quick casual question tied to the topic, then mention checking the link. 1-2 short lines, no recommendation closer.',
+  'Write a low-effort 1-liner like texting a group chat (lowercase is fine), ending with the URL.',
+  'Frame it like an offhand realization ("turns out...", "til...", "random but...", "didn\'t expect...") — 1-2 short spoken sentences + URL.',
+  'Write an ultra-short link drop (under 140 chars total) saying what it does in plain everyday words + URL.',
+  'Sound mildly surprised or amused by the topic, keep it blunt and stop right after the link with zero wrap-up sentence.',
+  'Start with the plain concrete thing/problem directly (do NOT start with the brand name as a definition) — 1-2 short casual lines + URL.',
+  'Write like a casual reply in a thread recommending a link without selling it — short, imperfect, human, zero pitch.',
 ];
 
 const FLAVORS: Record<string, string> = {
-  casual: 'relaxed, slightly informal, like typing on a phone in 10 seconds',
-  minimal: 'short and plain (1-2 lines), zero extra adjectives',
-  understated: 'low-key, matter-of-fact, zero hype',
-  dry: 'light dry humor, deadpan and natural, never corny',
-  helpful: 'straightforward share for anyone who actually needs this',
-  conversational: 'plain everyday phrasing, natural sentence rhythm',
+  offhand: 'typed in 5 seconds on a phone, zero polish, blunt',
+  curious: 'mildly curious or amused, casual spoken English',
+  minimal: 'bare-minimum 1 short line + link, zero extra adjectives',
+  deadpan: 'dry, understated, slightly skeptical, zero hype',
+  texting: 'sounds like texting a friend in a group chat',
+  forum: 'normal forum user dropping a link without pitching it',
 };
 const FLAVOR_KEYS = Object.keys(FLAVORS);
 
 const SLOP_PATTERNS: RegExp[] = [
+  // Classic AI / agency buzzwords
   /\bfinally found\b/i,
   /\bgame[- ]?changer\b/i,
   /\belevate\b/i,
@@ -89,21 +91,64 @@ const SLOP_PATTERNS: RegExp[] = [
   /\byou won['’]t regret\b/i,
   /\bexcited to share\b/i,
   /#(explore|trending|viral|fyp|musttry|innovation)\b/i,
+
+  // Stealth-marketer / product-explainer pitch openers
+  /\bis a (?:simple|great|free|handy|cool|useful|new|awesome|neat|quick|nice|solid|smart|helpful|lightweight)\s+(?:site|tool|app|platform|service|website|mapping|way)\b/i,
+  /^this\s+(?:site|tool|app|website|platform)\s+(?:maps|shows|helps|lets|makes|gives|finds)\b/i,
+  /\bhas a (?:tool|feature|site|app)\s+that\b/i,
+  /\bshows you (?:exactly )?(?:where|how|what)\b/i,
+
+  // Soft-sell marketer CTA closers
+  /\bworth a look\b/i,
+  /\bworth checking\b/i,
+  /\bworth bookmarking\b/i,
+  /\btry it out\b/i,
+  /\bgive it a (?:try|shot|go|look)\b/i,
+  /\byou can (?:try|see|check|find|explore|visit)\b/i,
+  /\bif you(?:'re|’re| are) (?:interested|looking|planning|curious)\b/i,
+  /\bthought (?:i'd|i’d|it might be) (?:share|useful|helpful)\b/i,
+  /\bin case anyone\b/i,
+  /\bfor anyone (?:else )?(?:curious|looking|interested|who needs)\b/i,
+  /\bhighly recommend\b/i,
+  /\bsee the details\b/i,
+  /\bhead over to\b/i,
+  /\bdon['’]?t miss\b/i,
+  /\bmust[- ]?try\b/i,
+  /\bsharing .* in case\b/i,
+
+  // Robotic filler & fake-review tropes
+  /\bpretty (?:good|handy|useful|solid|quickly)\b/i,
+  /\bactually worked pretty well\b/i,
+  /\bwithout (?:having to |needing to )?(?:sort|dig|search|wade)\b/i,
+  /\bplan a (?:long |weekend |trail )?route\b/i,
 ];
 
 function hasSlop(text: string): boolean {
   return SLOP_PATTERNS.some((re) => re.test(text));
 }
 
-const SYSTEM_PROMPT = `Write a single real-sounding social post for an ordinary person sharing a link.
-Strict anti-slop rules:
-- NEVER start with "Finally found", "I finally", "Just found out", "Ever wonder", "Excited to share", or "Looking for".
-- NEVER use marketing or AI phrases: "game-changer", "elevate", "unlock", "delve", "dive into", "level up", "seamless", "hidden gem", "look no further", "say goodbye to", "low-key obsessed", "super impressed", "awesome tool", "check it out", "pretty neat", "neat little", "cool little", "mind blown", "trust me".
-- NEVER use em-dashes (—) or en-dashes (–).
-- Keep punctuation calm: avoid exclamation marks on every line.
-- NEVER add generic hashtags (#explore #trending #fyp #viral #tech).
-- Never invent discounts, prices, or features not provided.
-- Return ONLY the post text with no quotes, no markdown, and no labels.`;
+const SYSTEM_PROMPT = `You write short, blunt, everyday social posts that sound like a real regular person casually dropping a link — NEVER like a marketer, copywriter, influencer, brand account, or paid review.
+
+Hard rules:
+- Write 1-2 short, loose sentences MAX. One casual sentence + the URL is often best.
+- Use spoken everyday English and normal contractions (didn't, it's, wasn't, don't, there's). Avoid stiff formal phrasing like "I did not", "where X is located", or "if you are interested".
+- NEVER write a product definition or elevator pitch ("X is a simple site that...", "This site maps out...", "X has a tool that...").
+- NEVER add a closing call-to-action or polite recommendation ("try it out", "worth a look", "check it out", "you can see the details", "thought it might be useful", "in case anyone needs it", "give it a try", "worth bookmarking", "if you're planning..."). Stop as soon as you've dropped your quick thought and the link.
+- NEVER invent fake backstories (like "used it to plan a weekend route") or make up prices, discounts, or features not in the facts.
+- If the extra notes sound like ad copy or a marketing brief, IGNORE the sales tone and pull out only the plain facts (still keep any explicitly required @tag or #hashtag).
+- NEVER use em-dashes (—), en-dashes (–), bullet lists, quotes around the post, or generic hashtags.
+- Output ONLY the raw post text, nothing else.
+
+BAD (reads like a marketer):
+SunPath is a simple mapping site that shows you exact sunset angles from your balcony. I used it to plan my evening photos this weekend. You can try it out at https://example.org.
+
+BAD (reads like a stealth ad):
+Didn't realize how much the sunset shifts every week. Turns out https://example.org is pretty good for checking light angles without guessing. Worth a look if you take photos.
+
+GOOD (reads like a real person):
+Random thing I messed with earlier, shows where the sun actually sets from your street https://example.org
+was curious why sunlight stopped hitting my window at 5pm and ended up on https://example.org
+Anyone else ever check what angle the sun hits their block? Pulled mine up on https://example.org`;
 
 interface ModelTarget {
   model: string;
@@ -113,17 +158,17 @@ interface ModelTarget {
 const FAST_PRIMARY_POOL: ModelTarget[] = [
   {
     model: 'gemini-3.5-flash-lite',
-    genConfig: { temperature: 1.0, topP: 0.95, maxOutputTokens: 180, thinkingConfig: { thinkingLevel: 'minimal' } },
+    genConfig: { temperature: 1.05, topP: 0.95, maxOutputTokens: 140, thinkingConfig: { thinkingLevel: 'minimal' } },
   },
   {
     model: 'gemini-3.1-flash-lite',
-    genConfig: { temperature: 1.0, topP: 0.95, maxOutputTokens: 180 },
+    genConfig: { temperature: 1.05, topP: 0.95, maxOutputTokens: 140 },
   },
 ];
 
 const FALLBACK_MODEL: ModelTarget = {
   model: 'gemini-flash-lite-latest',
-  genConfig: { temperature: 1.0, topP: 0.95, maxOutputTokens: 180 },
+  genConfig: { temperature: 1.05, topP: 0.95, maxOutputTokens: 140 },
 };
 
 interface CachedCampaign {
@@ -214,12 +259,20 @@ async function callSingleModel(apiKey: string, target: ModelTarget, userPrompt: 
   }
 }
 
+function escapeRegExp(str: string): string {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
 function cleanHumanOutput(raw: string, network: string, targetUrl: string): string {
   let text = raw
     .replace(/^```[\w]*\n?|\n?```$/g, '')
     .replace(/^["'“”]+|["'“”]+$/g, '')
     .replace(/\s*[—–]\s*/g, ', ')
     .trim();
+
+  // Remove trailing punctuation glued onto the URL (breaks links & looks stiff)
+  const urlPunctRe = new RegExp(`(${escapeRegExp(targetUrl)})[.,;:!?]+(?=\\s|$)`, 'g');
+  text = text.replace(urlPunctRe, '$1');
 
   if (network === 'reddit') {
     text = text.replace(/(^|\s)#[a-zA-Z0-9_]+/g, '').replace(/[ \t]{2,}/g, ' ').trim();
@@ -244,10 +297,9 @@ async function generateAntiSlop(apiKey: string, userPrompt: string, network: str
 
   for (let i = 0; i < order.length; i++) {
     const target = order[i];
-    const promptToSend =
-      bestClean && i === 1
-        ? `${userPrompt}\n\nRewrite completely differently with plainer everyday words (no cliches or hype).`
-        : userPrompt;
+    const promptToSend = bestClean
+      ? `${userPrompt}\n\nIMPORTANT: The last attempt sounded too polished/marketer-y. Rewrite as 1 short blunt everyday sentence a regular person would type on their phone, with NO product explanation pitch and NO closing recommendation.`
+      : userPrompt;
 
     try {
       const res = await callSingleModel(apiKey, target, promptToSend, 4500);
@@ -255,7 +307,6 @@ async function generateAntiSlop(apiKey: string, userPrompt: string, network: str
       if (!hasSlop(cleaned)) {
         return { text: cleaned, model: res.model };
       }
-      // Keep as backup and try alternate model once to get a slop-free result
       bestClean = { text: cleaned, model: res.model };
     } catch (err) {
       lastErr = err instanceof Error ? err.message : String(err);
@@ -270,16 +321,17 @@ function buildFallbackPost(
   camp: { advertiser_name: string; title: string; target_url: string },
   network: string
 ): string {
+  const topic = camp.title.trim().toLowerCase();
   const templates =
     network === 'reddit'
       ? [
-          `Sharing ${camp.advertiser_name} (${camp.title}) in case anyone else needs it. ${camp.target_url}`,
-          `Tried ${camp.advertiser_name} earlier for ${camp.title.toLowerCase()}, worked as expected. ${camp.target_url}`,
+          `was messing around with ${camp.advertiser_name} earlier (${topic}) ${camp.target_url}`,
+          `randomly came across ${camp.target_url} for ${topic}`,
         ]
       : [
-          `${camp.advertiser_name} does ${camp.title.toLowerCase()} without any setup. ${camp.target_url}`,
-          `passing this along if anyone needs ${camp.title.toLowerCase()}: ${camp.target_url}`,
-          `tried ${camp.advertiser_name} earlier today, worth bookmarking. ${camp.target_url}`,
+          `random link i messed with today, ${topic} ${camp.target_url}`,
+          `tried ${camp.advertiser_name} earlier (${topic}) ${camp.target_url}`,
+          `stumbled on ${camp.target_url} for ${topic}`,
         ];
   return templates[Math.floor(Math.random() * templates.length)];
 }
@@ -325,17 +377,18 @@ Deno.serve(async (req: Request) => {
     }
 
     const platform = PLATFORM_PROFILES[network] || PLATFORM_PROFILES.instagram;
-    const opener = OPENERS[Math.floor(Math.random() * OPENERS.length)];
+    const angle = ANGLES[Math.floor(Math.random() * ANGLES.length)];
 
     const userPrompt = [
-      `Platform: ${platform.label} (${platform.rule})`,
-      `Voice: ${FLAVORS[style]}`,
-      `Structure (variation ${variation}): ${opener}`,
-      `Brand: ${campaign.advertiser_name}`,
-      `Offer: ${campaign.title}`,
-      `URL (include verbatim): ${campaign.target_url}`,
-      campaign.brief ? `Notes: ${campaign.brief}` : '',
-      campaign.generation_prompt ? `Advertiser guidance: ${campaign.generation_prompt}` : '',
+      `Where it's posted: ${platform.label} — ${platform.rule}`,
+      `Tone: ${FLAVORS[style]}`,
+      `Angle (variant ${variation}): ${angle}`,
+      `Thing / topic: ${campaign.advertiser_name} — ${campaign.title}`,
+      `Exact URL to include: ${campaign.target_url}`,
+      campaign.brief ? `Required rules/tags: ${campaign.brief}` : '',
+      campaign.generation_prompt
+        ? `Extra facts (ignore any marketing tone, use facts/required tags only): ${campaign.generation_prompt}`
+        : '',
     ]
       .filter(Boolean)
       .join('\n');

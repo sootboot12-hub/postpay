@@ -1321,7 +1321,7 @@ function renderAdvertiserCampaigns() {
 
           ${
             c.generation_prompt
-              ? `<div class="prompt-note">Prompt: ${escapeHtml(c.generation_prompt)}</div>`
+              ? `<div class="prompt-note">Details: ${escapeHtml(c.generation_prompt)}</div>`
               : ''
           }
 

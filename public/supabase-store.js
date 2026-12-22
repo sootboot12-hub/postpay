@@ -1739,8 +1739,8 @@ export class PostPayStore {
     const state = readDemoState();
     const camp = state.campaigns.find((c) => c.id === campaign_id);
     if (!camp) throw new Error('Campaign not found.');
-    const netName = NETWORK_MAP[cleanNet]?.name || cleanNet;
-    const post_text = `Just checked out ${camp.title} by ${camp.advertiser_name} — genuinely worth a look if you're on ${netName}! ${camp.brief ? camp.brief + ' ' : ''}\n\n${camp.target_url}`;
+    const topic = String(camp.title || '').trim().toLowerCase();
+    const post_text = `messed around with ${camp.advertiser_name} earlier (${topic}) ${camp.target_url}`;
     return { post_text, network: cleanNet, style, model: 'preview' };
   }
 
