@@ -653,6 +653,8 @@ label {
 }
 
 input[type='text'],
+input[type='email'],
+input[type='password'],
 input[type='url'],
 input[type='number'],
 select,
@@ -927,6 +929,10 @@ textarea {
   align-items: center;
   justify-content: center;
   padding: 16px;
+}
+
+.sheet-backdrop.sheet-top {
+  z-index: 90;
 }
 
 .sheet {
@@ -1303,8 +1309,104 @@ textarea {
   color: var(--ink-muted);
 }
 
+/* ---------------- Account & Auth UI ---------------- */
+.auth-nav-btn {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: #fff;
+}
+
+.auth-nav-btn:hover {
+  background: #272b28;
+}
+
+.auth-nav-btn.signed-in {
+  background: var(--surface);
+  border-color: var(--border-strong);
+  color: var(--ink);
+}
+
+.auth-nav-btn.signed-in:hover {
+  background: var(--wash);
+}
+
+.auth-note {
+  padding: 10px 12px;
+  border-radius: var(--r-sm);
+  background: var(--money-tint);
+  border: 1px solid var(--money-line);
+  color: var(--ink);
+  font-size: 13px;
+}
+
+.auth-tabs {
+  margin-top: -4px;
+}
+
+.account-summary {
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--bg);
+  overflow: hidden;
+}
+
+.account-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  font-size: 13.5px;
+}
+
+.account-row + .account-row {
+  border-top: 1px solid var(--border);
+}
+
+.account-val-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.account-val-group strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 220px;
+}
+
+.owner-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--money-tint);
+  border: 1px solid var(--money-line);
+  color: var(--money);
+  font-size: 11px;
+  font-weight: 600;
+  margin-left: 6px;
+  vertical-align: middle;
+}
+
 /* ---------------- Mobile Refinements ---------------- */
 @media (max-width: 600px) {
+  .brand-version,
+  .upi-nav-btn {
+    display: none;
+  }
+
+  .topbar-right {
+    gap: 10px;
+  }
+
+  .nav-btn {
+    max-width: 140px;
+  }
   .invite-banner,
   .ref-link-box,
   .ref-setup-row,

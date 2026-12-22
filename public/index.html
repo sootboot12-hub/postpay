@@ -33,6 +33,10 @@
           <button type="button" class="nav-link" id="btn-toggle-role">
             Advertise
           </button>
+          <button type="button" class="nav-btn auth-nav-btn" id="btn-open-auth">
+            <span class="dot hidden" id="top-auth-dot"></span>
+            <span id="top-auth-label">Sign up</span>
+          </button>
         </div>
       </div>
     </header>
@@ -216,8 +220,8 @@
               </div>
 
               <div id="ref-link-needs-upi" class="ref-setup-row">
-                <span class="muted">Save your UPI ID to generate your invite link and receive 0.5% payouts.</span>
-                <button type="button" class="btn btn-sm btn-primary" id="btn-ref-set-upi">Set UPI</button>
+                <span class="muted" id="ref-setup-text">Sign up &amp; save your UPI ID to generate your invite link and receive 0.5% payouts.</span>
+                <button type="button" class="btn btn-sm btn-primary" id="btn-ref-set-upi">Sign up</button>
               </div>
             </article>
 
@@ -526,6 +530,150 @@
           Submit link
         </button>
       </form>
+    </div>
+  </div>
+
+  <!-- =======================================================================
+       BOTTOM SHEET: SIGN UP / LOG IN / ACCOUNT
+  ======================================================================== -->
+  <div class="sheet-backdrop sheet-top hidden" id="auth-sheet" role="dialog" aria-modal="true" aria-labelledby="auth-sheet-title">
+    <div class="sheet">
+      <div class="sheet-handle" aria-hidden="true"></div>
+      <div class="sheet-header">
+        <div>
+          <span class="sheet-brand" id="auth-sheet-eyebrow">PostPay account</span>
+          <h2 id="auth-sheet-title">Create your account</h2>
+        </div>
+        <button type="button" class="icon-btn" id="btn-close-auth" aria-label="Close">×</button>
+      </div>
+
+      <!-- Signed-out: Sign up / Log in -->
+      <div id="auth-guest-view" class="sheet-body">
+        <div class="auth-note hidden" id="auth-context-note"></div>
+
+        <div class="line-tabs auth-tabs" role="tablist">
+          <button type="button" class="line-tab active" data-auth-tab="signup" id="authtab-signup">
+            Sign up
+          </button>
+          <button type="button" class="line-tab" data-auth-tab="login" id="authtab-login">
+            Log in
+          </button>
+        </div>
+
+        <form id="signup-form" class="form-stack-tight" novalidate>
+          <div class="field">
+            <label for="signup-email">Email</label>
+            <input
+              id="signup-email"
+              name="email"
+              type="email"
+              required
+              placeholder="you@example.com"
+              autocomplete="email"
+            />
+          </div>
+          <div class="field">
+            <label for="signup-password">Password</label>
+            <input
+              id="signup-password"
+              name="password"
+              type="password"
+              required
+              minlength="6"
+              placeholder="At least 6 characters"
+              autocomplete="new-password"
+            />
+          </div>
+          <div class="field-grid-2" id="signup-upi-fields">
+            <div class="field">
+              <label for="signup-name">Your name <span class="opt">(optional)</span></label>
+              <input
+                id="signup-name"
+                name="full_name"
+                type="text"
+                placeholder="Priya Sharma"
+                autocomplete="name"
+              />
+            </div>
+            <div class="field">
+              <label for="signup-upi">UPI ID <span class="opt">(optional)</span></label>
+              <input
+                id="signup-upi"
+                name="upi_id"
+                type="text"
+                class="mono"
+                placeholder="name@okicici"
+                autocomplete="off"
+                spellcheck="false"
+              />
+            </div>
+          </div>
+          <button type="submit" class="btn btn-primary btn-lg btn-block" id="btn-signup-submit">
+            Create account
+          </button>
+        </form>
+
+        <form id="login-form" class="form-stack-tight hidden" novalidate>
+          <div class="field">
+            <label for="login-email">Email</label>
+            <input
+              id="login-email"
+              name="email"
+              type="email"
+              required
+              placeholder="you@example.com"
+              autocomplete="email"
+            />
+          </div>
+          <div class="field">
+            <label for="login-password">Password</label>
+            <input
+              id="login-password"
+              name="password"
+              type="password"
+              required
+              placeholder="Your password"
+              autocomplete="current-password"
+            />
+          </div>
+          <button type="submit" class="btn btn-dark btn-lg btn-block" id="btn-login-submit">
+            Log in
+          </button>
+        </form>
+      </div>
+
+      <!-- Signed-in: Account Overview -->
+      <div id="auth-account-view" class="sheet-body hidden">
+        <div class="account-summary">
+          <div class="account-row">
+            <span class="muted">Email</span>
+            <span class="account-val-group">
+              <strong class="mono" id="account-email"></strong>
+              <span class="premium-pill hidden" id="account-premium-pill">Premium</span>
+            </span>
+          </div>
+          <div class="account-row">
+            <span class="muted">UPI ID</span>
+            <span class="account-val-group">
+              <strong class="mono" id="account-upi">Not set yet</strong>
+              <button type="button" class="inline-link" id="btn-account-edit-upi">Set UPI</button>
+            </span>
+          </div>
+          <div class="account-row hidden" id="account-ref-row">
+            <span class="muted">Invite code</span>
+            <span class="account-val-group">
+              <strong class="mono" id="account-ref-code"></strong>
+              <button type="button" class="inline-link" id="btn-account-copy-ref">Copy</button>
+            </span>
+          </div>
+        </div>
+        <p class="field-hint">
+          Your UPI profile, submitted posts, 0.5% referral earnings, and ads stay synced to this account across devices.
+        </p>
+        <button type="button" class="btn btn-danger btn-block" id="btn-logout">
+          Log out
+        </button>
+      </div>
     </div>
   </div>
 

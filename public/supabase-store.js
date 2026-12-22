@@ -89,7 +89,12 @@ export const SOCIAL_NETWORKS = [
 export const NETWORK_MAP = Object.fromEntries(SOCIAL_NETWORKS.map((n) => [n.id, n]));
 
 export const UPI_REGEX = /^[a-zA-Z0-9._-]{2,256}@[a-zA-Z]{2,64}$/;
+export const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 export const REFERRAL_COMMISSION_RATE = 0.005; // 0.5%
+
+export function isValidEmail(value) {
+  return EMAIL_REGEX.test(String(value || '').trim());
+}
 
 export function computeReferralCommission(payoutAmount) {
   const paise = Math.round(Number(payoutAmount || 0) * 100);
@@ -198,6 +203,8 @@ const STORAGE_KEYS = {
   sbConfig: 'postpay_supabase_config_v1',
   posterKey: 'postpay_poster_key_v1',
   demoData: 'postpay_demo_data_v1',
+  demoAuth: 'postpay_demo_auth_v1',
+  demoUsers: 'postpay_demo_users_v1',
   pendingRef: 'postpay_pending_ref_v1',
 };
 
@@ -226,6 +233,29 @@ function getOrCreateLocalPosterKey() {
     localStorage.setItem(STORAGE_KEYS.posterKey, key);
   }
   return key;
+}
+
+function rotateLocalPosterKey() {
+  const key = 'poster_' + makeUuid().slice(0, 12);
+  try {
+    localStorage.setItem(STORAGE_KEYS.posterKey, key);
+  } catch {}
+  return key;
+}
+
+function readDemoUsers() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.demoUsers);
+    return raw ? JSON.parse(raw) : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeDemoUsers(users) {
+  try {
+    localStorage.setItem(STORAGE_KEYS.demoUsers, JSON.stringify(users));
+  } catch {}
 }
 
 export const SAMPLE_CAMPAIGNS = [
@@ -341,6 +371,15 @@ export class PostPayStore {
     this.user = null;
     this.realtimeChannel = null;
     this.listeners = new Set();
+    this._suppressAuthEmit = false;
+  }
+
+  isAuthenticated() {
+    return Boolean(this.user && this.user.id);
+  }
+
+  getUserEmail() {
+    return this.user?.email || '';
   }
 
   onChange(fn) {
@@ -438,6 +477,12 @@ export class PostPayStore {
       this.mode = 'demo';
       this.schemaReady = true;
       this.schemaError = null;
+      try {
+        const rawUser = localStorage.getItem(STORAGE_KEYS.demoAuth);
+        this.user = rawUser ? JSON.parse(rawUser) : null;
+      } catch {
+        this.user = null;
+      }
     }
 
     return this.getStatus();
@@ -534,9 +579,15 @@ export class PostPayStore {
     try {
       const { data } = await client.auth.getSession();
       this.user = data?.session?.user || null;
-      client.auth.onAuthStateChange((_event, session) => {
-        this.user = session?.user || null;
-        this.emitChange('auth');
+      client.auth.onAuthStateChange((event, session) => {
+        const nextUser = session?.user || null;
+        const prevId = this.user?.id || null;
+        const nextId = nextUser?.id || null;
+        this.user = nextUser;
+        if (this._suppressAuthEmit || event === 'INITIAL_SESSION') return;
+        if (prevId !== nextId || event === 'SIGNED_OUT' || event === 'SIGNED_IN') {
+          this.emitChange('auth');
+        }
       });
     } catch {
       this.user = null;
@@ -584,36 +635,226 @@ export class PostPayStore {
     this.realtimeChannel = null;
   }
 
-  // -------------------- Optional Supabase Auth --------------------
+  // -------------------- Account Auth (Supabase Auth + Demo Fallback) --------------------
 
-  async signUp(email, password) {
-    if (this.mode !== 'supabase' || !this.supabase) {
-      throw new Error('Connect a Supabase project first to use Email Auth.');
+  async _linkGuestDataInSupabase(guestKey) {
+    if (!this.supabase || !this.user?.id || !guestKey || guestKey === this.user.id) return null;
+    try {
+      const { data, error } = await this.supabase.rpc('postpay_link_guest_account', {
+        p_guest_key: guestKey,
+      });
+      if (error) return null;
+      if (this.user.email) {
+        await this.supabase
+          .from('postpay_poster_profiles')
+          .update({ email: this.user.email })
+          .eq('poster_key', this.user.id)
+          .eq('email', '');
+      }
+      return data;
+    } catch {
+      return null;
     }
-    const { data, error } = await this.supabase.auth.signUp({ email, password });
-    if (error) throw new Error(error.message);
-    this.user = data.user || null;
-    this.emitChange('auth');
-    return data;
   }
 
-  async signIn(email, password) {
-    if (this.mode !== 'supabase' || !this.supabase) {
-      throw new Error('Connect a Supabase project first to use Email Auth.');
+  _linkGuestDataInDemo(guestKey, user) {
+    if (!user?.id || !guestKey || guestKey === user.id) return;
+    const state = readDemoState();
+    const guestProf = state.profiles[guestKey];
+    const userProf = state.profiles[user.id];
+    if (guestProf && !userProf) {
+      state.profiles[user.id] = {
+        ...guestProf,
+        user_id: user.id,
+        poster_key: user.id,
+        email: user.email || guestProf.email || '',
+      };
+      delete state.profiles[guestKey];
+    } else if (guestProf && userProf) {
+      userProf.is_premium = Boolean(userProf.is_premium || guestProf.is_premium);
+      userProf.premium_since = userProf.premium_since || guestProf.premium_since || null;
+      userProf.referred_by_code = userProf.referred_by_code || guestProf.referred_by_code || null;
+      userProf.referred_by_poster_key =
+        userProf.referred_by_poster_key || guestProf.referred_by_poster_key || null;
+      delete state.profiles[guestKey];
     }
-    const { data, error } = await this.supabase.auth.signInWithPassword({ email, password });
-    if (error) throw new Error(error.message);
-    this.user = data.user || null;
+    for (const p of Object.values(state.profiles)) {
+      if (p.referred_by_poster_key === guestKey) p.referred_by_poster_key = user.id;
+    }
+    for (const s of state.submissions || []) {
+      if (s.poster_key === guestKey) {
+        s.poster_key = user.id;
+        s.user_id = user.id;
+      }
+      if (s.referred_by_poster_key === guestKey) s.referred_by_poster_key = user.id;
+    }
+    for (const e of state.referralEarnings || []) {
+      if (e.referrer_poster_key === guestKey) e.referrer_poster_key = user.id;
+      if (e.poster_key === guestKey) e.poster_key = user.id;
+    }
+    writeDemoState(state);
+  }
+
+  async signUp(emailOrOpts, passwordArg) {
+    const opts =
+      typeof emailOrOpts === 'object' && emailOrOpts !== null
+        ? emailOrOpts
+        : { email: emailOrOpts, password: passwordArg };
+    const cleanEmail = String(opts.email || '').trim().toLowerCase();
+    const cleanPassword = String(opts.password || '');
+    const cleanName = String(opts.full_name || '').trim();
+    const cleanUpi = String(opts.upi_id || '').trim().toLowerCase();
+    const cleanApp = String(opts.upi_app || 'Google Pay').trim();
+
+    if (!isValidEmail(cleanEmail)) {
+      throw new Error('Enter a valid email address.');
+    }
+    if (cleanPassword.length < 6) {
+      throw new Error('Password must be at least 6 characters.');
+    }
+    if ((cleanName || cleanUpi) && (!cleanName || cleanName.length < 2 || !isValidUpiId(cleanUpi))) {
+      throw new Error('Enter both your name and a valid UPI ID (or leave both blank for now).');
+    }
+
+    const guestKey = getOrCreateLocalPosterKey();
+
+    if (this.mode === 'supabase' && this.supabase) {
+      this._suppressAuthEmit = true;
+      try {
+        const { data, error } = await this.supabase.auth.signUp({
+          email: cleanEmail,
+          password: cleanPassword,
+          options: cleanName ? { data: { full_name: cleanName } } : undefined,
+        });
+        if (error) {
+          if (/already registered|already exists/i.test(error.message)) {
+            throw new Error('An account with this email already exists. Try logging in instead.');
+          }
+          throw new Error(error.message);
+        }
+
+        const session = data?.session || null;
+        this.user = session?.user || data?.user || null;
+
+        if (session && this.user?.id) {
+          await this._linkGuestDataInSupabase(guestKey);
+          if (cleanName && cleanUpi) {
+            await this.savePosterProfile({
+              full_name: cleanName,
+              upi_id: cleanUpi,
+              upi_app: cleanApp,
+              phone: '',
+            });
+          }
+        }
+
+        return {
+          user: this.user,
+          session,
+          needsConfirmation: !session,
+        };
+      } finally {
+        this._suppressAuthEmit = false;
+        this.emitChange('auth');
+      }
+    }
+
+    // Local preview/demo auth
+    const users = readDemoUsers();
+    if (users[cleanEmail]) {
+      throw new Error('An account with this email already exists. Try logging in instead.');
+    }
+    const demoUser = {
+      id: makeUuid(),
+      email: cleanEmail,
+      user_metadata: cleanName ? { full_name: cleanName } : {},
+      created_at: new Date().toISOString(),
+    };
+    users[cleanEmail] = { ...demoUser, password: cleanPassword };
+    writeDemoUsers(users);
+    localStorage.setItem(STORAGE_KEYS.demoAuth, JSON.stringify(demoUser));
+    this.user = demoUser;
+    this._linkGuestDataInDemo(guestKey, demoUser);
+    if (cleanName && cleanUpi) {
+      await this.savePosterProfile({
+        full_name: cleanName,
+        upi_id: cleanUpi,
+        upi_app: cleanApp,
+        phone: '',
+      });
+    }
     this.emitChange('auth');
-    return data;
+    return { user: demoUser, session: { user: demoUser }, needsConfirmation: false };
+  }
+
+  async signIn(emailOrOpts, passwordArg) {
+    const opts =
+      typeof emailOrOpts === 'object' && emailOrOpts !== null
+        ? emailOrOpts
+        : { email: emailOrOpts, password: passwordArg };
+    const cleanEmail = String(opts.email || '').trim().toLowerCase();
+    const cleanPassword = String(opts.password || '');
+
+    if (!isValidEmail(cleanEmail)) {
+      throw new Error('Enter a valid email address.');
+    }
+    if (!cleanPassword) {
+      throw new Error('Enter your password.');
+    }
+
+    const guestKey = getOrCreateLocalPosterKey();
+
+    if (this.mode === 'supabase' && this.supabase) {
+      this._suppressAuthEmit = true;
+      try {
+        const { data, error } = await this.supabase.auth.signInWithPassword({
+          email: cleanEmail,
+          password: cleanPassword,
+        });
+        if (error) {
+          if (/invalid login credentials/i.test(error.message)) {
+            throw new Error('Incorrect email or password.');
+          }
+          throw new Error(error.message);
+        }
+        this.user = data?.user || data?.session?.user || null;
+        if (this.user?.id) {
+          await this._linkGuestDataInSupabase(guestKey);
+        }
+        return { user: this.user, session: data?.session || null };
+      } finally {
+        this._suppressAuthEmit = false;
+        this.emitChange('auth');
+      }
+    }
+
+    const users = readDemoUsers();
+    const match = users[cleanEmail];
+    if (!match || match.password !== cleanPassword) {
+      throw new Error('Incorrect email or password.');
+    }
+    const { password: _ignored, ...demoUser } = match;
+    localStorage.setItem(STORAGE_KEYS.demoAuth, JSON.stringify(demoUser));
+    this.user = demoUser;
+    this._linkGuestDataInDemo(guestKey, demoUser);
+    this.emitChange('auth');
+    return { user: demoUser, session: { user: demoUser } };
   }
 
   async signOut() {
-    if (this.mode === 'supabase' && this.supabase) {
-      await this.supabase.auth.signOut();
+    this._suppressAuthEmit = true;
+    try {
+      if (this.mode === 'supabase' && this.supabase) {
+        await this.supabase.auth.signOut();
+      } else {
+        localStorage.removeItem(STORAGE_KEYS.demoAuth);
+      }
+      this.user = null;
+      rotateLocalPosterKey();
+    } finally {
+      this._suppressAuthEmit = false;
+      this.emitChange('auth');
     }
-    this.user = null;
-    this.emitChange('auth');
   }
 
   // -------------------- Campaigns (Advertisers) --------------------
@@ -880,6 +1121,16 @@ export class PostPayStore {
     const posterKey = this.getPosterKey();
     if (this.mode === 'supabase') {
       if (!this.schemaReady) return null;
+      if (this.user && this.user.id) {
+        const { data, error } = await this.supabase
+          .from('postpay_poster_profiles')
+          .select('*')
+          .or(`poster_key.eq.${posterKey},user_id.eq.${this.user.id}`)
+          .limit(1)
+          .maybeSingle();
+        if (error) throw new Error(error.message);
+        return data;
+      }
       const { data, error } = await this.supabase
         .from('postpay_poster_profiles')
         .select('*')
@@ -907,6 +1158,7 @@ export class PostPayStore {
     const record = {
       user_id: this.user?.id || null,
       poster_key: posterKey,
+      email: this.user?.email || '',
       full_name: cleanName,
       upi_id: cleanUpi,
       upi_app: cleanApp,
@@ -1128,12 +1380,17 @@ export class PostPayStore {
     const posterKey = this.getPosterKey();
     if (this.mode === 'supabase') {
       if (!this.schemaReady) return [];
-      const { data, error } = await this.supabase
+      let query = this.supabase
         .from('postpay_submissions')
         .select('*, campaign:postpay_campaigns(id, advertiser_name, title, target_url)')
-        .eq('poster_key', posterKey)
         .order('created_at', { ascending: false })
         .limit(100);
+      if (this.user && this.user.id) {
+        query = query.or(`poster_key.eq.${posterKey},user_id.eq.${this.user.id}`);
+      } else {
+        query = query.eq('poster_key', posterKey);
+      }
+      const { data, error } = await query;
       if (error) throw new Error(error.message);
       return (data || []).map((s) => ({
         ...s,
@@ -1141,7 +1398,7 @@ export class PostPayStore {
       }));
     }
     const all = await this.listSubmissions();
-    return all.filter((s) => s.poster_key === posterKey);
+    return all.filter((s) => s.poster_key === posterKey || (this.user?.id && s.user_id === this.user.id));
   }
 
   // O(1) indexed duplicate check against PostgreSQL partial unique index

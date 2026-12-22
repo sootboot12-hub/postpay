@@ -38,6 +38,11 @@ const state = {
   advSubmissionsLoaded: false,
   profile: null,
   dupCheckSeq: 0,
+  authOpen: false,
+  authTab: 'signup', // 'signup' | 'login'
+  authContextNote: '',
+  authHideSignupUpi: false,
+  pendingAfterAuth: null,
 };
 
 // ---------------- Unused Draft Cache & Copy Tracking ----------------
@@ -207,8 +212,14 @@ async function copyText(text, successMsg = 'Copied') {
 // ---------------- Data Refresh ----------------
 
 let refreshInFlight = false;
+let refreshQueued = null;
 async function refreshData({ includeAllSubmissions = false } = {}) {
-  if (refreshInFlight) return;
+  if (refreshInFlight) {
+    refreshQueued = {
+      includeAllSubmissions: Boolean(refreshQueued?.includeAllSubmissions || includeAllSubmissions),
+    };
+    return;
+  }
   refreshInFlight = true;
   try {
     const needAllSubs = includeAllSubmissions || state.view === 'advertiser';
@@ -227,7 +238,7 @@ async function refreshData({ includeAllSubmissions = false } = {}) {
     state.campaigns = results[0];
     state.mySubmissions = results[1];
     state.profile = results[2];
-    state.referralSummary = results[3] || state.referralSummary;
+    state.referralSummary = results[3] || { invited_count: 0, earned_amount: 0, paid_amount: 0, pending_amount: 0, earnings: [] };
     if (needAllSubs) {
       state.submissions = results[4];
       state.allReferralEarnings = results[5] || [];
@@ -239,6 +250,11 @@ async function refreshData({ includeAllSubmissions = false } = {}) {
     showToast(err.message || 'Could not load offers', 'error');
   } finally {
     refreshInFlight = false;
+    if (refreshQueued) {
+      const next = refreshQueued;
+      refreshQueued = null;
+      await refreshData(next);
+    }
   }
 }
 
@@ -246,6 +262,7 @@ async function refreshData({ includeAllSubmissions = false } = {}) {
 
 function renderAll() {
   renderViewSwitch();
+  renderAuthUI();
   renderUpiSection();
   renderInviteBanner();
   renderPosterFilters();
@@ -257,6 +274,117 @@ function renderAll() {
   renderAdvertiserPayouts();
   renderAdvertiserCampaigns();
   if (state.sheetCampaignId) renderSubmitSheet();
+}
+
+function clearLocalUserInputs() {
+  lastHydratedProfile = '';
+  state.editingUpi = false;
+  for (const id of [
+    'upi-full-name',
+    'upi-id',
+    'sheet-upi-name',
+    'sheet-upi-id',
+    'signup-name',
+    'signup-upi',
+    'signup-password',
+    'login-password',
+    'claim-ref-input',
+  ]) {
+    const el = document.getElementById(id);
+    if (el) el.value = '';
+  }
+}
+
+function openAuthSheet({ tab = 'signup', note = '', hideSignupUpi = false, onAuthed = null } = {}) {
+  state.authOpen = true;
+  state.authTab = tab;
+  state.authContextNote = note;
+  state.authHideSignupUpi = hideSignupUpi;
+  state.pendingAfterAuth = typeof onAuthed === 'function' ? onAuthed : null;
+
+  if (!store.isAuthenticated() && !hideSignupUpi) {
+    const nameEl = document.getElementById('signup-name');
+    const upiEl = document.getElementById('signup-upi');
+    const existingName = state.profile?.full_name || document.getElementById('upi-full-name')?.value?.trim() || '';
+    const existingUpi = state.profile?.upi_id || document.getElementById('upi-id')?.value?.trim() || '';
+    if (nameEl && !nameEl.value && existingName) nameEl.value = existingName;
+    if (upiEl && !upiEl.value && existingUpi) upiEl.value = existingUpi;
+  }
+
+  renderAuthUI();
+  document.getElementById('auth-sheet').classList.remove('hidden');
+  document.body.style.overflow = 'hidden';
+
+  if (!store.isAuthenticated()) {
+    setTimeout(() => {
+      const target = document.getElementById(state.authTab === 'login' ? 'login-email' : 'signup-email');
+      target?.focus();
+    }, 60);
+  }
+}
+
+function closeAuthSheet({ clearPending = true } = {}) {
+  state.authOpen = false;
+  if (clearPending) state.pendingAfterAuth = null;
+  document.getElementById('auth-sheet').classList.add('hidden');
+  document.body.style.overflow = state.sheetCampaignId ? 'hidden' : '';
+}
+
+function renderAuthUI() {
+  const authed = store.isAuthenticated();
+  const hasUpi = Boolean(state.profile && isValidUpiId(state.profile.upi_id));
+  const isPremium = Boolean(state.profile?.is_premium);
+  const email = store.getUserEmail();
+
+  const navBtn = document.getElementById('btn-open-auth');
+  const navDot = document.getElementById('top-auth-dot');
+  const navLabel = document.getElementById('top-auth-label');
+  if (navBtn && navDot && navLabel) {
+    navBtn.classList.toggle('signed-in', authed);
+    navDot.classList.toggle('hidden', !authed);
+    navDot.classList.toggle('ready', authed);
+    if (authed) {
+      const shortName = (state.profile?.full_name || '').trim().split(/\s+/)[0] || email.split('@')[0] || 'Account';
+      navLabel.textContent = shortName;
+    } else {
+      navLabel.textContent = 'Sign up';
+    }
+  }
+
+  document.getElementById('auth-guest-view')?.classList.toggle('hidden', authed);
+  document.getElementById('auth-account-view')?.classList.toggle('hidden', !authed);
+
+  const eyebrow = document.getElementById('auth-sheet-eyebrow');
+  const title = document.getElementById('auth-sheet-title');
+
+  if (authed) {
+    if (eyebrow) eyebrow.textContent = 'Signed in';
+    if (title) title.textContent = state.profile?.full_name || 'Your account';
+    const accEmail = document.getElementById('account-email');
+    if (accEmail) accEmail.textContent = email || 'Signed in';
+    document.getElementById('account-premium-pill')?.classList.toggle('hidden', !isPremium);
+    const accUpi = document.getElementById('account-upi');
+    if (accUpi) accUpi.textContent = hasUpi ? state.profile.upi_id : 'Not set yet';
+    const editBtn = document.getElementById('btn-account-edit-upi');
+    if (editBtn) editBtn.textContent = hasUpi ? 'Edit' : 'Set UPI';
+    const refCode = state.profile?.referral_code || '';
+    document.getElementById('account-ref-row')?.classList.toggle('hidden', !refCode);
+    const refEl = document.getElementById('account-ref-code');
+    if (refEl) refEl.textContent = refCode;
+  } else {
+    if (eyebrow) eyebrow.textContent = 'PostPay account';
+    if (title) title.textContent = state.authTab === 'login' ? 'Log in to PostPay' : 'Create your account';
+    const noteEl = document.getElementById('auth-context-note');
+    if (noteEl) {
+      noteEl.textContent = state.authContextNote;
+      noteEl.classList.toggle('hidden', !state.authContextNote);
+    }
+    document.getElementById('authtab-signup')?.classList.toggle('active', state.authTab === 'signup');
+    document.getElementById('authtab-login')?.classList.toggle('active', state.authTab === 'login');
+    document.getElementById('signup-form')?.classList.toggle('hidden', state.authTab !== 'signup');
+    document.getElementById('login-form')?.classList.toggle('hidden', state.authTab !== 'login');
+    document.getElementById('signup-upi-fields')?.classList.toggle('hidden', state.authHideSignupUpi);
+  }
 }
 
 function renderViewSwitch() {
@@ -288,6 +416,7 @@ function renderViewSwitch() {
 
 let lastHydratedProfile = '';
 function renderUpiSection() {
+  const authed = store.isAuthenticated();
   const hasUpi = Boolean(state.profile && isValidUpiId(state.profile.upi_id));
   const isPremium = Boolean(state.profile?.is_premium);
   document.getElementById('brand-premium-pill')?.classList.toggle('hidden', !isPremium);
@@ -296,10 +425,14 @@ function renderUpiSection() {
 
   document.getElementById('upi-strip-dot').classList.toggle('ready', hasUpi);
   document.getElementById('upi-strip-label').textContent = hasUpi
-    ? isPremium
-      ? `PostPay Premium · ${state.profile.full_name}`
-      : `Payouts go to (${state.profile.full_name})`
-    : 'UPI ID for receiving money';
+    ? !authed
+      ? `Guest (${state.profile.full_name}) · Sign up to sync`
+      : isPremium
+        ? `PostPay Premium · ${state.profile.full_name}`
+        : `Payouts go to (${state.profile.full_name})`
+    : authed
+      ? `Signed in · ${store.getUserEmail()}`
+      : 'UPI ID for receiving money';
   document.getElementById('upi-bar-text').textContent = hasUpi ? state.profile.upi_id : 'Not set yet';
   document.getElementById('btn-edit-upi').textContent = state.editingUpi
     ? 'Close'
@@ -342,11 +475,18 @@ function renderInviteBanner() {
   document.getElementById('invite-banner-title').textContent = inviterName
     ? `${inviterName} invited you — PostPay Premium unlocked free`
     : `Invite code ${pendingCode} applied — unlock PostPay Premium`;
+  const authed = store.isAuthenticated();
   const hasUpi = Boolean(state.profile && isValidUpiId(state.profile.upi_id));
-  document.getElementById('invite-banner-sub').textContent = hasUpi
-    ? 'Tap Unlock to activate your free PostPay Premium perks now.'
-    : 'Save your UPI ID below to activate priority payouts & instant fresh post redrafts.';
-  document.getElementById('btn-invite-claim').textContent = hasUpi ? 'Unlock now' : 'Set UPI';
+  document.getElementById('invite-banner-sub').textContent = !authed
+    ? 'Sign up free to save your account and unlock priority payouts & instant post redrafts.'
+    : hasUpi
+      ? 'Tap Unlock to activate your free PostPay Premium perks now.'
+      : 'Save your UPI ID below to activate priority payouts & instant fresh post redrafts.';
+  document.getElementById('btn-invite-claim').textContent = !authed
+    ? 'Sign up'
+    : hasUpi
+      ? 'Unlock now'
+      : 'Set UPI';
 }
 
 function renderPosterRefer() {
@@ -362,6 +502,15 @@ function renderPosterRefer() {
 
   document.getElementById('ref-link-ready').classList.toggle('hidden', !hasUpi);
   document.getElementById('ref-link-needs-upi').classList.toggle('hidden', hasUpi);
+  const authed = store.isAuthenticated();
+  const setupText = document.getElementById('ref-setup-text');
+  const setupBtn = document.getElementById('btn-ref-set-upi');
+  if (setupText && setupBtn) {
+    setupText.textContent = authed
+      ? 'Save your UPI ID to generate your invite link and receive 0.5% payouts.'
+      : 'Sign up & save your UPI ID to generate your invite link and receive 0.5% payouts.';
+    setupBtn.textContent = authed ? 'Set UPI' : 'Sign up';
+  }
 
   if (hasUpi) {
     const shareUrl = buildReferralShareUrl(state.profile.referral_code);
@@ -543,12 +692,23 @@ function renderPosterEarnings() {
 
   const list = document.getElementById('poster-submissions-list');
   if (mine.length === 0) {
-    list.innerHTML = `
-      <div class="empty-state">
-        <strong>No posts submitted yet</strong>
-        Pick an open ad, publish your link, and submit it here to track payouts.
-      </div>
-    `;
+    const authed = store.isAuthenticated();
+    list.innerHTML = authed
+      ? `
+        <div class="empty-state">
+          <strong>No posts submitted yet</strong>
+          Pick an open ad, publish your link, and submit it here to track payouts.
+        </div>
+      `
+      : `
+        <div class="empty-state">
+          <strong>No posts on this device yet</strong>
+          Sign up or log in to save your posts, UPI settings, and earnings across devices.
+          <div style="margin-top:12px">
+            <button type="button" class="btn btn-sm btn-dark" data-open-auth="login">Log in / Sign up</button>
+          </div>
+        </div>
+      `;
     return;
   }
 
@@ -1038,12 +1198,13 @@ function renderAdvertiserCampaigns() {
         })
         .join('');
       const nextStatus = c.status === 'active' ? 'paused' : 'active';
+      const isMine = Boolean(store.isAuthenticated() && c.advertiser_id && c.advertiser_id === store.user.id);
 
       return `
         <article class="offer-card">
           <div class="offer-head">
             <div>
-              <div class="offer-brand">${escapeHtml(c.advertiser_name)} · ${relativeTime(c.created_at)}</div>
+              <div class="offer-brand">${escapeHtml(c.advertiser_name)} · ${relativeTime(c.created_at)}${isMine ? '<span class="owner-pill">Yours</span>' : ''}</div>
               <h3 class="offer-title">${escapeHtml(c.title)}</h3>
             </div>
             <span class="status-tag tag-${escapeHtml(c.status)}">${escapeHtml(c.status)}</span>
@@ -1101,6 +1262,130 @@ function wireEvents() {
     switchToView(state.view === 'poster' ? 'advertiser' : 'poster')
   );
 
+  // Auth Sheet & Account Events
+  document.getElementById('btn-open-auth').addEventListener('click', () => {
+    openAuthSheet({ tab: 'signup', note: '' });
+  });
+
+  document.getElementById('btn-close-auth').addEventListener('click', () => closeAuthSheet());
+  document.getElementById('auth-sheet').addEventListener('click', (e) => {
+    if (e.target.id === 'auth-sheet') closeAuthSheet();
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    if (state.authOpen) closeAuthSheet();
+    else if (state.sheetCampaignId) closeSubmitSheet();
+  });
+
+  document.querySelectorAll('[data-auth-tab]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.authTab = btn.dataset.authTab;
+      renderAuthUI();
+      const target = document.getElementById(state.authTab === 'login' ? 'login-email' : 'signup-email');
+      target?.focus();
+    });
+  });
+
+  async function finishAuthSuccess(welcomeMsg) {
+    const resume = state.pendingAfterAuth;
+    closeAuthSheet({ clearPending: true });
+    lastHydratedProfile = '';
+    if (resume) {
+      await resume();
+    } else {
+      showToast(welcomeMsg);
+      await refreshData({ includeAllSubmissions: state.view === 'advertiser' });
+    }
+  }
+
+  document.getElementById('signup-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const btn = document.getElementById('btn-signup-submit');
+    btn.disabled = true;
+    try {
+      const res = await store.signUp({
+        email: form.email.value,
+        password: form.password.value,
+        full_name: state.authHideSignupUpi ? '' : form.full_name.value,
+        upi_id: state.authHideSignupUpi ? '' : form.upi_id.value,
+        upi_app: 'Google Pay',
+      });
+      form.password.value = '';
+      if (res.needsConfirmation) {
+        closeAuthSheet({ clearPending: true });
+        showToast('Check your email to confirm your account, then log in.', 'warn');
+        return;
+      }
+      await finishAuthSuccess('Account created · data synced');
+    } catch (err) {
+      showToast(err.message, 'error');
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  document.getElementById('login-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const btn = document.getElementById('btn-login-submit');
+    btn.disabled = true;
+    try {
+      await store.signIn({
+        email: form.email.value,
+        password: form.password.value,
+      });
+      form.password.value = '';
+      await finishAuthSuccess('Logged in · data loaded');
+    } catch (err) {
+      showToast(err.message, 'error');
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  document.getElementById('btn-logout').addEventListener('click', async () => {
+    const btn = document.getElementById('btn-logout');
+    btn.disabled = true;
+    try {
+      await store.signOut();
+      closeAuthSheet({ clearPending: true });
+      clearLocalUserInputs();
+      state.profile = null;
+      state.mySubmissions = [];
+      state.referralSummary = { invited_count: 0, earned_amount: 0, paid_amount: 0, pending_amount: 0, earnings: [] };
+      showToast('Logged out');
+      await refreshData({ includeAllSubmissions: state.view === 'advertiser' });
+    } catch (err) {
+      showToast(err.message, 'error');
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  document.getElementById('btn-account-edit-upi').addEventListener('click', () => {
+    closeAuthSheet();
+    state.view = 'poster';
+    state.editingUpi = true;
+    renderViewSwitch();
+    renderUpiSection();
+    document.getElementById('upi-card').scrollIntoView({ behavior: 'smooth', block: 'center' });
+    setTimeout(() => document.getElementById('upi-id')?.focus(), 180);
+  });
+
+  document.getElementById('btn-account-copy-ref').addEventListener('click', () => {
+    const code = state.profile?.referral_code;
+    if (code) copyText(code, 'Invite code copied');
+  });
+
+  document.getElementById('poster-submissions-list').addEventListener('click', (e) => {
+    const authBtn = e.target.closest('[data-open-auth]');
+    if (authBtn) {
+      openAuthSheet({ tab: authBtn.dataset.openAuth || 'login', note: 'Log in or sign up to access your saved posts and earnings.' });
+    }
+  });
+
   document.getElementById('btn-top-upi').addEventListener('click', () => {
     state.view = 'poster';
     state.editingUpi = true;
@@ -1133,30 +1418,57 @@ function wireEvents() {
   document.getElementById('upi-form').addEventListener('submit', async (e) => {
     e.preventDefault();
     const form = e.currentTarget;
-    const btn = document.getElementById('btn-save-upi');
-    btn.disabled = true;
-    try {
-      const hadPremium = Boolean(state.profile?.is_premium);
-      const saved = await store.savePosterProfile({
-        full_name: form.full_name.value,
-        upi_id: form.upi_id.value,
-        upi_app: form.upi_app.value,
-        phone: '',
-      });
-      state.profile = saved;
-      state.editingUpi = false;
-      lastHydratedProfile = '';
-      showToast(
-        !hadPremium && saved.is_premium
-          ? 'UPI saved & PostPay Premium unlocked!'
-          : `UPI saved: ${saved.upi_id}`
-      );
-      await refreshData();
-    } catch (err) {
-      showToast(err.message, 'error');
-    } finally {
-      btn.disabled = false;
+    const fullName = form.full_name.value.trim();
+    const upiId = form.upi_id.value.trim();
+    const upiApp = form.upi_app.value;
+
+    if (fullName.length < 2) {
+      showToast('Enter the account holder full name.', 'error');
+      return;
     }
+    if (!isValidUpiId(upiId)) {
+      showToast('Enter a valid UPI ID (e.g. yourname@okicici, yourname@ybl, yourname@paytm).', 'error');
+      return;
+    }
+
+    const doSaveUpi = async () => {
+      const btn = document.getElementById('btn-save-upi');
+      btn.disabled = true;
+      try {
+        const hadPremium = Boolean(state.profile?.is_premium);
+        const saved = await store.savePosterProfile({
+          full_name: fullName,
+          upi_id: upiId,
+          upi_app: upiApp,
+          phone: '',
+        });
+        state.profile = saved;
+        state.editingUpi = false;
+        lastHydratedProfile = '';
+        showToast(
+          !hadPremium && saved.is_premium
+            ? 'UPI saved & PostPay Premium unlocked!'
+            : `UPI saved: ${saved.upi_id}`
+        );
+        await refreshData();
+      } catch (err) {
+        showToast(err.message, 'error');
+      } finally {
+        btn.disabled = false;
+      }
+    };
+
+    if (!store.isAuthenticated()) {
+      openAuthSheet({
+        tab: 'signup',
+        hideSignupUpi: true,
+        note: 'Create a free account to save your UPI ID and keep your earnings synced.',
+        onAuthed: doSaveUpi,
+      });
+      return;
+    }
+
+    await doSaveUpi();
   });
 
   document.querySelectorAll('[data-poster-tab]').forEach((btn) => {
@@ -1207,6 +1519,32 @@ function wireEvents() {
   // Referral & Invite Banner Events
   document.getElementById('btn-invite-claim')?.addEventListener('click', async () => {
     const code = store.getPendingReferralCode();
+    if (!store.isAuthenticated()) {
+      openAuthSheet({
+        tab: 'signup',
+        note: 'Sign up free to save your account & unlock PostPay Premium.',
+        onAuthed: async () => {
+          await refreshData();
+          if (state.profile && isValidUpiId(state.profile.upi_id) && !state.profile.is_premium && code) {
+            try {
+              state.profile = await store.claimReferral(code);
+              showToast('PostPay Premium unlocked!');
+              await refreshData();
+            } catch (err) {
+              showToast(err.message, 'error');
+            }
+          } else if (!state.profile || !isValidUpiId(state.profile.upi_id)) {
+            state.editingUpi = true;
+            renderUpiSection();
+            showToast('Account created — save your UPI ID to unlock Premium.');
+            document.getElementById('upi-card').scrollIntoView({ behavior: 'smooth', block: 'center' });
+          } else {
+            showToast('Account ready & PostPay Premium active!');
+          }
+        },
+      });
+      return;
+    }
     const hasUpi = Boolean(state.profile && isValidUpiId(state.profile.upi_id));
     if (!hasUpi) {
       state.editingUpi = true;
@@ -1225,6 +1563,13 @@ function wireEvents() {
   });
 
   document.getElementById('btn-ref-set-upi')?.addEventListener('click', () => {
+    if (!store.isAuthenticated()) {
+      openAuthSheet({
+        tab: 'signup',
+        note: 'Sign up & add your UPI ID to generate your personal 0.5% invite link.',
+      });
+      return;
+    }
     state.editingUpi = true;
     renderUpiSection();
     document.getElementById('upi-card').scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -1265,6 +1610,36 @@ function wireEvents() {
     const code = normalizeReferralCode(input.value);
     if (!code) {
       showToast('Enter an invite code (e.g. PP-XXXXXX).', 'error');
+      return;
+    }
+    if (!store.isAuthenticated()) {
+      store.setPendingReferralCode(code);
+      state.pendingInviteInfo = await store.lookupReferralCode(code);
+      renderInviteBanner();
+      openAuthSheet({
+        tab: 'signup',
+        note: `Sign up to apply invite code ${code} and unlock PostPay Premium free.`,
+        onAuthed: async () => {
+          await refreshData();
+          if (state.profile && isValidUpiId(state.profile.upi_id) && !state.profile.is_premium) {
+            try {
+              state.profile = await store.claimReferral(code);
+              input.value = '';
+              showToast('PostPay Premium unlocked!');
+              await refreshData();
+            } catch (err) {
+              showToast(err.message, 'error');
+            }
+          } else if (state.profile?.is_premium) {
+            input.value = '';
+            showToast('PostPay Premium unlocked!');
+          } else {
+            state.editingUpi = true;
+            renderUpiSection();
+            showToast('Account created — save your UPI ID to unlock PostPay Premium.');
+          }
+        },
+      });
       return;
     }
     const hasUpi = Boolean(state.profile && isValidUpiId(state.profile.upi_id));
@@ -1380,54 +1755,82 @@ function wireEvents() {
 
   document.getElementById('poster-submit-form').addEventListener('submit', async (e) => {
     e.preventDefault();
-    const btn = document.getElementById('btn-submit-post');
     const postUrl = document.getElementById('poster-post-url').value.trim();
 
+    if (!state.sheetNetworkId) {
+      showToast('Pick a social network first.', 'error');
+      return;
+    }
+    if (!isValidHttpUrl(postUrl)) {
+      showToast('Enter a valid live post link starting with https:// or http://', 'error');
+      return;
+    }
     const dup = findLocalDuplicateSubmission(postUrl);
     if (dup) {
       showToast(`Duplicate link blocked (already ${dup.status}).`, 'error');
       return;
     }
 
-    btn.disabled = true;
-    try {
-      let profile = state.profile;
-      if (!profile || !isValidUpiId(profile.upi_id)) {
-        const inlineName = document.getElementById('sheet-upi-name').value.trim();
-        const inlineUpi = document.getElementById('sheet-upi-id').value.trim();
-        if (!inlineName || !isValidUpiId(inlineUpi)) {
-          throw new Error('Enter your name and a valid UPI ID (e.g. name@okicici).');
+    const doSubmitPost = async () => {
+      const btn = document.getElementById('btn-submit-post');
+      btn.disabled = true;
+      try {
+        let profile = await store.getPosterProfile();
+        if (!profile || !isValidUpiId(profile.upi_id)) {
+          const inlineName = document.getElementById('sheet-upi-name').value.trim();
+          const inlineUpi = document.getElementById('sheet-upi-id').value.trim();
+          if (!inlineName || !isValidUpiId(inlineUpi)) {
+            await refreshData();
+            renderSubmitSheet();
+            showToast('Add your name and UPI ID below to finish submitting.', 'warn');
+            document.getElementById('sheet-upi-name')?.focus();
+            return;
+          }
+          profile = await store.savePosterProfile({
+            full_name: inlineName,
+            upi_id: inlineUpi,
+            upi_app: 'Google Pay',
+            phone: '',
+          });
+          state.profile = profile;
+          lastHydratedProfile = '';
+        } else {
+          state.profile = profile;
         }
-        profile = await store.savePosterProfile({
-          full_name: inlineName,
-          upi_id: inlineUpi,
-          upi_app: 'Google Pay',
-          phone: '',
+
+        const created = await store.submitPost({
+          campaign_id: state.sheetCampaignId,
+          network: state.sheetNetworkId,
+          post_url: postUrl,
+          poster_name: profile.full_name,
+          poster_upi_id: profile.upi_id,
         });
-        state.profile = profile;
-        lastHydratedProfile = '';
+
+        markCurrentDraftUsed('submitted');
+        document.getElementById('poster-post-url').value = '';
+        updateUrlHint();
+        closeSubmitSheet();
+        state.posterTab = 'earnings';
+        showToast(`Submitted · ${formatINR(created.payout_amount)} pending to ${created.poster_upi_id}`);
+        await refreshData();
+      } catch (err) {
+        showToast(err.message, 'error');
+      } finally {
+        btn.disabled = false;
       }
+    };
 
-      const created = await store.submitPost({
-        campaign_id: state.sheetCampaignId,
-        network: state.sheetNetworkId,
-        post_url: postUrl,
-        poster_name: profile.full_name,
-        poster_upi_id: profile.upi_id,
+    if (!store.isAuthenticated()) {
+      openAuthSheet({
+        tab: 'signup',
+        hideSignupUpi: true,
+        note: 'Sign up or log in to submit your post link and track your UPI payout.',
+        onAuthed: doSubmitPost,
       });
-
-      markCurrentDraftUsed('submitted');
-      document.getElementById('poster-post-url').value = '';
-      updateUrlHint();
-      closeSubmitSheet();
-      state.posterTab = 'earnings';
-      showToast(`Submitted · ${formatINR(created.payout_amount)} pending to ${created.poster_upi_id}`);
-      await refreshData();
-    } catch (err) {
-      showToast(err.message, 'error');
-    } finally {
-      btn.disabled = false;
+      return;
     }
+
+    await doSubmitPost();
   });
 
   // Advertiser Events
@@ -1491,38 +1894,53 @@ function wireEvents() {
   document.getElementById('advertiser-form').addEventListener('submit', async (e) => {
     e.preventDefault();
     const form = e.currentTarget;
-    const btn = document.getElementById('btn-create-campaign');
-    btn.disabled = true;
-    try {
-      const payload = {
-        advertiser_name: form.advertiser_name.value,
-        title: form.title.value,
-        target_url: form.target_url.value,
-        brief: form.brief.value,
-        generation_prompt: form.generation_prompt.value,
-        networks: { ...state.selectedAdvNetworks },
-        total_budget: Number(form.total_budget.value),
-      };
 
-      if (state.editingCampaignId) {
-        const updated = await store.updateCampaign(state.editingCampaignId, payload);
-        cancelEditingCampaign();
-        state.advTab = 'campaigns';
-        showToast(`Saved "${updated.title}"`);
-      } else {
-        const created = await store.createCampaign(payload);
-        form.reset();
-        document.getElementById('adv-budget').value = '5000';
-        state.selectedAdvNetworks = { instagram: 120, x: 65, youtube: 240 };
-        state.advTab = 'campaigns';
-        showToast(`Published "${created.title}"`);
+    const doSaveCampaign = async () => {
+      const btn = document.getElementById('btn-create-campaign');
+      btn.disabled = true;
+      try {
+        const payload = {
+          advertiser_name: form.advertiser_name.value,
+          title: form.title.value,
+          target_url: form.target_url.value,
+          brief: form.brief.value,
+          generation_prompt: form.generation_prompt.value,
+          networks: { ...state.selectedAdvNetworks },
+          total_budget: Number(form.total_budget.value),
+        };
+
+        if (state.editingCampaignId) {
+          const updated = await store.updateCampaign(state.editingCampaignId, payload);
+          cancelEditingCampaign();
+          state.advTab = 'campaigns';
+          showToast(`Saved "${updated.title}"`);
+        } else {
+          const created = await store.createCampaign(payload);
+          form.reset();
+          document.getElementById('adv-budget').value = '5000';
+          state.selectedAdvNetworks = { instagram: 120, x: 65, youtube: 240 };
+          state.advTab = 'campaigns';
+          showToast(`Published "${created.title}"`);
+        }
+        await refreshData();
+      } catch (err) {
+        showToast(err.message, 'error');
+      } finally {
+        btn.disabled = false;
       }
-      await refreshData();
-    } catch (err) {
-      showToast(err.message, 'error');
-    } finally {
-      btn.disabled = false;
+    };
+
+    if (!store.isAuthenticated()) {
+      openAuthSheet({
+        tab: 'signup',
+        hideSignupUpi: true,
+        note: 'Sign up or log in to publish and manage your ads.',
+        onAuthed: doSaveCampaign,
+      });
+      return;
     }
+
+    await doSaveCampaign();
   });
 
   document.getElementById('adv-sub-filters').addEventListener('click', (e) => {
@@ -1625,7 +2043,15 @@ async function boot() {
 
   wireEvents();
   store.onChange((reason) => {
-    if (reason.startsWith('realtime:')) refreshData();
+    if (reason.startsWith('realtime:')) {
+      refreshData();
+    } else if (reason === 'auth') {
+      lastHydratedProfile = '';
+      renderAuthUI();
+      if (!state.pendingAfterAuth) {
+        refreshData({ includeAllSubmissions: state.view === 'advertiser' });
+      }
+    }
   });
   await store.init();
   await refreshData();
