@@ -419,7 +419,28 @@ export class PostPayStore {
     this.realtimeChannel = null;
   }
 
-  // -------------------- Account Auth (Username + Password) --------------------
+  // -------------------- Account Auth (Brute-Force-Hardened Username + Password) --------------------
+
+  async _invokeAuthGateway(action, username, password) {
+    if (!this.supabase) throw new Error('Service is unavailable.');
+    const { data, error } = await this.supabase.functions.invoke('postpay-auth', {
+      body: { action, username, password },
+    });
+    if (error) {
+      let detail = error.message || 'Authentication failed.';
+      try {
+        if (error.context && typeof error.context.json === 'function') {
+          const ctxBody = await error.context.json();
+          if (ctxBody?.error) detail = ctxBody.error;
+        }
+      } catch {}
+      throw new Error(detail);
+    }
+    if (!data?.access_token || !data?.refresh_token) {
+      throw new Error(data?.error || 'Could not establish session.');
+    }
+    return data;
+  }
 
   async signUp({ username, password }) {
     if (!this.supabase) throw new Error('Service is unavailable.');
@@ -429,29 +450,21 @@ export class PostPayStore {
     if (!isValidUsername(cleanUser)) {
       throw new Error('Username must be 3–24 characters (letters, numbers, _ or .).');
     }
-    if (cleanPassword.length < 6) {
-      throw new Error('Password must be at least 6 characters.');
+    if (cleanPassword.length < 8 || !/[a-zA-Z]/.test(cleanPassword) || !/[0-9]/.test(cleanPassword)) {
+      throw new Error('Password must be 8+ characters with letters and numbers.');
     }
 
-    const authEmail = usernameToAuthEmail(cleanUser);
     this._suppressAuthEmit = true;
     try {
-      const { data, error } = await this.supabase.auth.signUp({
-        email: authEmail,
-        password: cleanPassword,
-        options: { data: { username: cleanUser } },
+      const payload = await this._invokeAuthGateway('signup', cleanUser, cleanPassword);
+      const { data: sessData, error: sessErr } = await this.supabase.auth.setSession({
+        access_token: payload.access_token,
+        refresh_token: payload.refresh_token,
       });
-      if (error) {
-        if (/already registered|already exists/i.test(error.message)) {
-          throw new Error(`Username @${cleanUser} is already taken. Try another or log in.`);
-        }
-        throw new Error(error.message);
-      }
-
-      const session = data?.session || null;
-      const u = session?.user || data?.user || null;
+      if (sessErr) throw new Error(sessErr.message);
+      const u = sessData?.user || payload.user || null;
       this.user = isRealSupabaseUser(u) ? u : null;
-      return { user: this.user, session };
+      return { user: this.user, session: sessData?.session || null };
     } finally {
       this._suppressAuthEmit = false;
       this.emitChange('auth');
@@ -460,10 +473,10 @@ export class PostPayStore {
 
   async signIn({ username, password }) {
     if (!this.supabase) throw new Error('Service is unavailable.');
-    const authEmail = usernameToAuthEmail(username, { allowEmail: true });
+    const cleanUser = normalizeUsername(username);
     const cleanPassword = String(password || '');
 
-    if (!authEmail) {
+    if (!isValidUsername(cleanUser)) {
       throw new Error('Enter a valid username (3–24 characters).');
     }
     if (!cleanPassword) {
@@ -472,19 +485,15 @@ export class PostPayStore {
 
     this._suppressAuthEmit = true;
     try {
-      const { data, error } = await this.supabase.auth.signInWithPassword({
-        email: authEmail,
-        password: cleanPassword,
+      const payload = await this._invokeAuthGateway('login', cleanUser, cleanPassword);
+      const { data: sessData, error: sessErr } = await this.supabase.auth.setSession({
+        access_token: payload.access_token,
+        refresh_token: payload.refresh_token,
       });
-      if (error) {
-        if (/invalid login credentials/i.test(error.message)) {
-          throw new Error('Incorrect username or password.');
-        }
-        throw new Error(error.message);
-      }
-      const u = data?.user || data?.session?.user || null;
+      if (sessErr) throw new Error(sessErr.message);
+      const u = sessData?.user || payload.user || null;
       this.user = isRealSupabaseUser(u) ? u : null;
-      return { user: this.user, session: data?.session || null };
+      return { user: this.user, session: sessData?.session || null };
     } finally {
       this._suppressAuthEmit = false;
       this.emitChange('auth');
