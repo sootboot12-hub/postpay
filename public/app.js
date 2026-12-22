@@ -32,6 +32,84 @@ const state = {
   profile: null,
 };
 
+const DRAFT_CACHE_KEY = 'postpay_ai_drafts_v1';
+
+function readDraftCache() {
+  try {
+    const raw = localStorage.getItem(DRAFT_CACHE_KEY);
+    return raw ? JSON.parse(raw) : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeDraftCache(cache) {
+  try {
+    const keys = Object.keys(cache);
+    if (keys.length > 30) {
+      keys
+        .sort((a, b) => (cache[a].ts || 0) - (cache[b].ts || 0))
+        .slice(0, keys.length - 30)
+        .forEach((k) => delete cache[k]);
+    }
+    localStorage.setItem(DRAFT_CACHE_KEY, JSON.stringify(cache));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+function getCampaignFingerprint(camp) {
+  if (!camp) return '';
+  return `${camp.updated_at || ''}|${camp.title || ''}|${camp.target_url || ''}|${camp.generation_prompt || ''}`;
+}
+
+function getDraftCacheKey(campaignId, networkId) {
+  return `${campaignId}::${networkId}`;
+}
+
+function getCachedDraft(camp, networkId) {
+  if (!camp || !networkId) return null;
+  const cache = readDraftCache();
+  const entry = cache[getDraftCacheKey(camp.id, networkId)];
+  if (!entry) return null;
+  if (entry.fp !== getCampaignFingerprint(camp)) return null;
+  return entry;
+}
+
+function saveCachedDraft(camp, networkId, { post_text, style }) {
+  if (!camp || !networkId) return;
+  const cache = readDraftCache();
+  cache[getDraftCacheKey(camp.id, networkId)] = {
+    post_text,
+    style: style || '',
+    fp: getCampaignFingerprint(camp),
+    used: false,
+    ts: Date.now(),
+  };
+  writeDraftCache(cache);
+}
+
+function markCurrentDraftUsed(reason = 'copied') {
+  const camp = state.campaigns.find((c) => c.id === state.sheetCampaignId);
+  const netId = state.sheetNetworkId;
+  if (!camp || !netId) return false;
+
+  const cache = readDraftCache();
+  const key = getDraftCacheKey(camp.id, netId);
+  const entry = cache[key];
+  if (!entry) return false;
+
+  const wasAlreadyUsed = Boolean(entry.used);
+  entry.used = true;
+  entry.usedReason = reason;
+  entry.ts = Date.now();
+  writeDraftCache(cache);
+
+  const hint = document.getElementById('ai-used-hint');
+  if (hint) hint.classList.remove('hidden');
+  return !wasAlreadyUsed;
+}
+
 // ---------------- Helpers ----------------
 
 function formatINR(value) {
@@ -367,45 +445,101 @@ function openSubmitSheet(campaignId, preferredNetworkId = '') {
   if (!camp) return;
   state.sheetCampaignId = camp.id;
   const availableNets = Object.keys(camp.networks || {});
-  state.sheetNetworkId =
-    preferredNetworkId && camp.networks?.[preferredNetworkId]
-      ? preferredNetworkId
-      : availableNets[0] || '';
+
+  if (preferredNetworkId && camp.networks?.[preferredNetworkId]) {
+    state.sheetNetworkId = preferredNetworkId;
+  } else if (availableNets.length === 1) {
+    state.sheetNetworkId = availableNets[0];
+  } else {
+    // Don't burn an API call before the user actually picks a social network
+    state.sheetNetworkId = '';
+  }
 
   renderSubmitSheet();
   document.getElementById('submit-sheet').classList.remove('hidden');
   document.body.style.overflow = 'hidden';
 
   if (state.sheetNetworkId) {
-    autoGeneratePostForCurrentNetwork();
+    loadOrGeneratePostForCurrentNetwork();
+  } else {
+    showPickNetworkPlaceholder();
   }
 }
 
 function closeSubmitSheet() {
   state.sheetCampaignId = '';
+  state.sheetNetworkId = '';
   state.aiRequestSeq += 1; // cancel any in-flight generation display
   document.getElementById('submit-sheet').classList.add('hidden');
   document.body.style.overflow = '';
 }
 
-async function autoGeneratePostForCurrentNetwork() {
+function showPickNetworkPlaceholder() {
+  document.getElementById('ai-box-label').textContent = '✨ Pick a network above for your post';
+  document.getElementById('ai-flavor-pill').classList.add('hidden');
+  document.getElementById('ai-loading').classList.add('hidden');
+  document.getElementById('ai-draft-wrap').classList.add('hidden');
+  document.getElementById('ai-used-hint').classList.add('hidden');
+  document.getElementById('ai-placeholder').classList.remove('hidden');
+}
+
+function renderDraftIntoBox(entry, netName) {
+  const labelEl = document.getElementById('ai-box-label');
+  const flavorEl = document.getElementById('ai-flavor-pill');
+  const placeholderEl = document.getElementById('ai-placeholder');
+  const loadingEl = document.getElementById('ai-loading');
+  const draftWrap = document.getElementById('ai-draft-wrap');
+  const draftText = document.getElementById('ai-draft-text');
+  const usedHint = document.getElementById('ai-used-hint');
+
+  labelEl.textContent = `✨ Ready-to-post for ${netName}`;
+  if (entry.style) {
+    flavorEl.textContent = `${entry.style} vibe`;
+    flavorEl.classList.remove('hidden');
+  } else {
+    flavorEl.classList.add('hidden');
+  }
+  draftText.value = entry.post_text;
+  placeholderEl.classList.add('hidden');
+  loadingEl.classList.add('hidden');
+  draftWrap.classList.remove('hidden');
+  usedHint.classList.toggle('hidden', !entry.used);
+}
+
+async function loadOrGeneratePostForCurrentNetwork() {
   const campaignId = state.sheetCampaignId;
   const networkId = state.sheetNetworkId;
-  if (!campaignId || !networkId) return;
+  const camp = state.campaigns.find((c) => c.id === campaignId);
+  if (!camp || !networkId) {
+    showPickNetworkPlaceholder();
+    return;
+  }
+
+  const netName = NETWORK_MAP[networkId]?.name || networkId;
+
+  // Reuse cached draft if the user hasn't copied or submitted it yet — zero wasted API calls!
+  const cached = getCachedDraft(camp, networkId);
+  if (cached && !cached.used && cached.post_text) {
+    state.aiRequestSeq += 1;
+    renderDraftIntoBox(cached, netName);
+    return;
+  }
 
   const seq = ++state.aiRequestSeq;
   state.aiVariation += 1;
-  const netName = NETWORK_MAP[networkId]?.name || networkId;
 
   const labelEl = document.getElementById('ai-box-label');
   const flavorEl = document.getElementById('ai-flavor-pill');
+  const placeholderEl = document.getElementById('ai-placeholder');
   const loadingEl = document.getElementById('ai-loading');
   const loadingTextEl = document.getElementById('ai-loading-text');
   const draftWrap = document.getElementById('ai-draft-wrap');
-  const draftText = document.getElementById('ai-draft-text');
+  const usedHint = document.getElementById('ai-used-hint');
 
   labelEl.textContent = `✨ Ready-to-post for ${netName}`;
   flavorEl.classList.add('hidden');
+  placeholderEl.classList.add('hidden');
+  usedHint.classList.add('hidden');
   loadingTextEl.textContent = `Writing a fresh ${netName} post...`;
   loadingEl.classList.remove('hidden');
   draftWrap.classList.add('hidden');
@@ -418,13 +552,8 @@ async function autoGeneratePostForCurrentNetwork() {
       variation: state.aiVariation,
     });
     if (seq !== state.aiRequestSeq) return; // user switched network or closed sheet
-    draftText.value = res.post_text;
-    if (res.style) {
-      flavorEl.textContent = `${res.style} vibe`;
-      flavorEl.classList.remove('hidden');
-    }
-    loadingEl.classList.add('hidden');
-    draftWrap.classList.remove('hidden');
+    saveCachedDraft(camp, networkId, res);
+    renderDraftIntoBox({ post_text: res.post_text, style: res.style, used: false }, netName);
   } catch (err) {
     if (seq !== state.aiRequestSeq) return;
     loadingEl.classList.add('hidden');
@@ -479,6 +608,9 @@ function renderSubmitSheet() {
   if (activeNet) {
     postInput.placeholder = activeNet.placeholder;
     document.getElementById('ai-box-label').textContent = `✨ Ready-to-post for ${activeNet.name}`;
+  } else {
+    postInput.placeholder = 'https://... (pick a social network above)';
+    document.getElementById('ai-box-label').textContent = '✨ Pick a network above for your post';
   }
 
   const rate = Number(camp.networks?.[state.sheetNetworkId] || 0);
@@ -901,8 +1033,20 @@ function wireEvents() {
 
   document.getElementById('btn-copy-ai-post').addEventListener('click', () => {
     const text = document.getElementById('ai-draft-text').value.trim();
-    if (text) copyText(text, 'Post copied — paste it into your social app!');
+    if (!text) return;
+    markCurrentDraftUsed('button');
+    copyText(text, 'Post copied — paste it into your social app!');
   });
+
+  // Also detect manual text selection + native Copy/Cut (mobile long-press Copy or Ctrl+C)
+  const handleManualCopy = () => {
+    const newlyMarked = markCurrentDraftUsed('selection');
+    if (newlyMarked) {
+      showToast('Post copied! Next pick will generate a fresh one.');
+    }
+  };
+  document.getElementById('ai-draft-text').addEventListener('copy', handleManualCopy);
+  document.getElementById('ai-draft-text').addEventListener('cut', handleManualCopy);
 
   document.getElementById('sheet-networks').addEventListener('click', (e) => {
     const btn = e.target.closest('[data-sheet-net]');
@@ -910,7 +1054,7 @@ function wireEvents() {
     state.sheetNetworkId = btn.dataset.sheetNet;
     renderSubmitSheet();
     updateUrlHint();
-    autoGeneratePostForCurrentNetwork();
+    loadOrGeneratePostForCurrentNetwork();
   });
 
   function updateUrlHint() {
@@ -968,6 +1112,7 @@ function wireEvents() {
         poster_upi_id: profile.upi_id,
       });
 
+      markCurrentDraftUsed('submitted');
       document.getElementById('poster-post-url').value = '';
       updateUrlHint();
       closeSubmitSheet();

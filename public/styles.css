@@ -1214,6 +1214,20 @@ textarea {
   color: var(--ink-muted);
 }
 
+.ai-placeholder {
+  padding: 12px;
+  border-radius: var(--radius-sm);
+  background: #fff;
+  border: 1px dashed var(--border-strong);
+  font-size: 13px;
+  color: var(--ink-muted);
+}
+
+.ai-footer-row {
+  display: flex;
+  gap: 8px;
+}
+
 .spinner {
   width: 16px;
   height: 16px;

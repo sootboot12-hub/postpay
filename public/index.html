@@ -380,8 +380,12 @@
 
         <div class="ai-box" id="ai-gen-box">
           <div class="ai-head">
-            <span class="tiny-label text-emerald" id="ai-box-label">✨ Your post for Instagram</span>
+            <span class="tiny-label text-emerald" id="ai-box-label">✨ Pick a network above for your post</span>
             <span class="flavor-pill hidden" id="ai-flavor-pill"></span>
+          </div>
+
+          <div class="ai-placeholder hidden" id="ai-placeholder">
+            Tap any social network above to load a ready-to-paste post for that platform.
           </div>
 
           <div class="ai-loading hidden" id="ai-loading">
@@ -396,9 +400,12 @@
               rows="4"
               aria-label="Generated social media post"
             ></textarea>
-            <button type="button" class="btn btn-sm btn-primary btn-block" id="btn-copy-ai-post">
-              Copy Post
-            </button>
+            <div class="ai-footer-row">
+              <button type="button" class="btn btn-sm btn-primary btn-block" id="btn-copy-ai-post">
+                Copy Post
+              </button>
+            </div>
+            <span class="field-hint hidden" id="ai-used-hint">✓ Copied — next time you pick this network, you'll get a fresh post.</span>
           </div>
         </div>
 
