@@ -41,7 +41,8 @@ jobs:
           cp node_modules/@supabase/supabase-js/dist/umd/supabase.js _site/vendor/supabase.js
           cp supabase/schema.sql _site/schema.sql
           VER="${GITHUB_SHA:0:7}"
-          sed -i "s|styles\.css?v=2|styles.css?v=${VER}|g; s|app\.js?v=2|app.js?v=${VER}|g" _site/index.html
+          BUILD_VER="v1.0.${GITHUB_RUN_NUMBER}"
+          sed -i "s|styles\.css?v=2|styles.css?v=${VER}|g; s|app\.js?v=2|app.js?v=${VER}|g; s|v1\.0\.6|${BUILD_VER}|g" _site/index.html
           sed -i "s|\./supabase-store\.js|./supabase-store.js?v=${VER}|g" _site/app.js
           touch _site/.nojekyll
 
