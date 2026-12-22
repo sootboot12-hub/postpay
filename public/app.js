@@ -18,6 +18,9 @@ const state = {
   editingUpi: false,
   sheetCampaignId: '',
   sheetNetworkId: '',
+  aiTone: 'casual',
+  aiVariation: 0,
+  aiLoading: false,
   selectedAdvNetworks: {
     instagram: 120,
     x: 65,
@@ -363,12 +366,19 @@ function renderPosterEarnings() {
 function openSubmitSheet(campaignId, preferredNetworkId = '') {
   const camp = state.campaigns.find((c) => c.id === campaignId);
   if (!camp) return;
+  const isNewCampaign = state.sheetCampaignId !== camp.id;
   state.sheetCampaignId = camp.id;
   const availableNets = Object.keys(camp.networks || {});
   state.sheetNetworkId =
     preferredNetworkId && camp.networks?.[preferredNetworkId]
       ? preferredNetworkId
       : availableNets[0] || '';
+
+  if (isNewCampaign) {
+    state.aiVariation = 0;
+    document.getElementById('ai-draft-text').value = '';
+    document.getElementById('ai-draft-wrap').classList.add('hidden');
+  }
 
   renderSubmitSheet();
   document.getElementById('submit-sheet').classList.remove('hidden');
@@ -427,6 +437,13 @@ function renderSubmitSheet() {
   const postInput = document.getElementById('poster-post-url');
   if (activeNet) postInput.placeholder = activeNet.placeholder;
 
+  const genBtn = document.getElementById('btn-generate-post');
+  if (!state.aiLoading) {
+    genBtn.textContent = activeNet
+      ? `✨ Generate Unique ${activeNet.name} Post`
+      : '✨ Generate Post for Me';
+  }
+
   const rate = Number(camp.networks?.[state.sheetNetworkId] || 0);
   document.getElementById('btn-submit-post').textContent = rate
     ? `Submit Link · Earn ${formatINR(rate)}`
@@ -477,6 +494,7 @@ function startEditingCampaign(campaignId) {
   form.title.value = camp.title || '';
   form.target_url.value = camp.target_url || '';
   form.brief.value = camp.brief || '';
+  form.generation_prompt.value = camp.generation_prompt || '';
   form.total_budget.value = String(camp.total_budget);
 
   state.selectedAdvNetworks = {};
@@ -702,6 +720,12 @@ function renderAdvertiserCampaigns() {
             <button type="button" class="btn btn-sm btn-ghost" data-copy="${escapeHtml(c.target_url)}">Copy</button>
           </div>
 
+          ${
+            c.generation_prompt
+              ? `<div class="prompt-tag">✨ AI prompt: ${escapeHtml(c.generation_prompt)}</div>`
+              : ''
+          }
+
           <div class="net-payout-grid">${chips}</div>
 
           <div class="offer-actions">
@@ -836,6 +860,50 @@ function wireEvents() {
   document.getElementById('btn-sheet-copy').addEventListener('click', () => {
     const url = document.getElementById('sheet-target-url').textContent;
     if (url) copyText(url, 'Advertiser link copied!');
+  });
+
+  async function runGeneratePost() {
+    if (state.aiLoading || !state.sheetCampaignId) return;
+    const genBtn = document.getElementById('btn-generate-post');
+    const regenBtn = document.getElementById('btn-regen-post');
+    state.aiLoading = true;
+    state.aiVariation += 1;
+    genBtn.disabled = true;
+    regenBtn.disabled = true;
+    genBtn.textContent = '✨ Writing a fresh post...';
+
+    try {
+      const res = await store.generatePost({
+        campaign_id: state.sheetCampaignId,
+        network: state.sheetNetworkId || 'instagram',
+        style: state.aiTone,
+        variation: state.aiVariation,
+      });
+      document.getElementById('ai-draft-text').value = res.post_text;
+      document.getElementById('ai-draft-wrap').classList.remove('hidden');
+      showToast('Fresh post ready! Tap Copy Post and share it.');
+    } catch (err) {
+      showToast(err.message || 'Could not generate post', 'error');
+    } finally {
+      state.aiLoading = false;
+      genBtn.disabled = false;
+      regenBtn.disabled = false;
+      renderSubmitSheet();
+    }
+  }
+
+  document.getElementById('ai-tone-chips').addEventListener('click', (e) => {
+    const chip = e.target.closest('[data-ai-tone]');
+    if (!chip) return;
+    state.aiTone = chip.dataset.aiTone;
+    document.querySelectorAll('#ai-tone-chips .chip').forEach((c) => c.classList.toggle('active', c === chip));
+  });
+
+  document.getElementById('btn-generate-post').addEventListener('click', runGeneratePost);
+  document.getElementById('btn-regen-post').addEventListener('click', runGeneratePost);
+  document.getElementById('btn-copy-ai-post').addEventListener('click', () => {
+    const text = document.getElementById('ai-draft-text').value.trim();
+    if (text) copyText(text, 'Post copied — paste it into your social app!');
   });
 
   document.getElementById('sheet-networks').addEventListener('click', (e) => {
@@ -981,6 +1049,7 @@ function wireEvents() {
         title: form.title.value,
         target_url: form.target_url.value,
         brief: form.brief.value,
+        generation_prompt: form.generation_prompt.value,
         networks: { ...state.selectedAdvNetworks },
         total_budget: Number(form.total_budget.value),
       };

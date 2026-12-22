@@ -260,6 +260,17 @@
               ></textarea>
             </div>
 
+            <div class="field">
+              <label for="adv-gen-prompt">AI Post Generation Prompt <span class="opt">(optional)</span></label>
+              <textarea
+                id="adv-gen-prompt"
+                name="generation_prompt"
+                rows="2"
+                placeholder="e.g. Write a natural, relatable post highlighting our 30% discount, friendly Indian tone, include #BrandName and the link."
+              ></textarea>
+              <span class="field-hint">Posters can tap "Generate Post" to get a unique ready-to-paste caption written from this prompt.</span>
+            </div>
+
             <!-- Preferred Social Networks + Pay Per Post -->
             <div class="field">
               <div class="label-between">
@@ -350,20 +361,53 @@
       </div>
 
       <form id="poster-submit-form" class="sheet-body" novalidate>
-        <!-- Step 1: Copy Advertiser Link -->
+        <!-- Step 1: Pick Which Social Network You Are Posting On -->
+        <div class="field">
+          <label>1. Choose your social network</label>
+          <div class="sheet-net-grid" id="sheet-networks"></div>
+        </div>
+
+        <!-- Step 2: Copy Link OR Generate a Unique AI Post -->
         <div class="copy-box">
           <div class="copy-box-text">
-            <span class="tiny-label">1. Link to include in your post</span>
+            <span class="tiny-label">2. Link to include in your post</span>
             <a href="#" target="_blank" rel="noopener noreferrer" class="mono copy-box-url" id="sheet-target-url"></a>
             <p class="sheet-brief hidden" id="sheet-brief"></p>
           </div>
           <button type="button" class="btn btn-sm btn-outline" id="btn-sheet-copy">Copy Link</button>
         </div>
 
-        <!-- Step 2: Pick Which Social Network You Posted On -->
-        <div class="field">
-          <label>2. Where did you post it?</label>
-          <div class="sheet-net-grid" id="sheet-networks"></div>
+        <div class="ai-box" id="ai-gen-box">
+          <div class="ai-head">
+            <div>
+              <span class="tiny-label text-emerald">✨ Instant Post Writer</span>
+              <p class="field-hint">Generate a unique post for your account — ready to paste.</p>
+            </div>
+          </div>
+
+          <div class="scroll-chips ai-tone-row" id="ai-tone-chips" aria-label="Post tone">
+            <button type="button" class="chip active" data-ai-tone="casual">Casual</button>
+            <button type="button" class="chip" data-ai-tone="short">Short</button>
+            <button type="button" class="chip" data-ai-tone="catchy">Catchy</button>
+            <button type="button" class="chip" data-ai-tone="pro">Pro</button>
+          </div>
+
+          <button type="button" class="btn btn-outline btn-block" id="btn-generate-post">
+            ✨ Generate Post for Me
+          </button>
+
+          <div class="ai-draft-wrap hidden" id="ai-draft-wrap">
+            <textarea
+              id="ai-draft-text"
+              class="ai-draft-area"
+              rows="5"
+              aria-label="Generated social media post"
+            ></textarea>
+            <div class="ai-actions">
+              <button type="button" class="btn btn-sm btn-primary" id="btn-copy-ai-post">Copy Post</button>
+              <button type="button" class="btn btn-sm btn-ghost" id="btn-regen-post">↻ New Version</button>
+            </div>
+          </div>
         </div>
 
         <!-- Step 3: Paste Your Posted Link -->

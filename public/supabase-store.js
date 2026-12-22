@@ -528,6 +528,7 @@ export class PostPayStore {
     const title = String(input.title || '').trim();
     const target_url = String(input.target_url || '').trim();
     const brief = String(input.brief || '').trim();
+    const generation_prompt = String(input.generation_prompt || '').trim();
     const total_budget = Number(input.total_budget);
     const networks = {};
 
@@ -565,6 +566,7 @@ export class PostPayStore {
       title,
       target_url,
       brief,
+      generation_prompt,
       networks,
       total_budget: Math.round(total_budget * 100) / 100,
       remaining_budget: Math.round(total_budget * 100) / 100,
@@ -605,6 +607,7 @@ export class PostPayStore {
     const title = String(input.title || '').trim();
     const target_url = String(input.target_url || '').trim();
     const brief = String(input.brief || '').trim();
+    const generation_prompt = String(input.generation_prompt || '').trim();
     const total_budget = Math.round(Number(input.total_budget) * 100) / 100;
     const networks = {};
 
@@ -680,6 +683,7 @@ export class PostPayStore {
       title,
       target_url,
       brief,
+      generation_prompt,
       networks,
       total_budget,
       remaining_budget,
@@ -1005,6 +1009,48 @@ export class PostPayStore {
     writeDemoState(state);
     this.emitChange('submissions');
     return sub;
+  }
+
+  async generatePost({ campaign_id, network, style = 'casual', variation = 1 }) {
+    if (!campaign_id) throw new Error('Choose an offer first.');
+    const cleanNet = String(network || 'instagram').trim().toLowerCase();
+
+    if (this.mode === 'supabase') {
+      if (!this.supabase) throw new Error('Supabase client is not connected.');
+      const { data, error } = await this.supabase.functions.invoke('postpay-generate-post', {
+        body: {
+          campaign_id,
+          network: cleanNet,
+          style,
+          poster_key: this.getPosterKey(),
+          variation,
+        },
+      });
+      if (error) {
+        let detail = error.message || 'Could not generate post.';
+        try {
+          if (error.context && typeof error.context.json === 'function') {
+            const ctxBody = await error.context.json();
+            if (ctxBody?.error) detail = ctxBody.error;
+          }
+        } catch {
+          // keep default message
+        }
+        throw new Error(detail);
+      }
+      if (!data || !data.post_text) {
+        throw new Error(data?.error || 'AI returned an empty draft. Please try again.');
+      }
+      return data;
+    }
+
+    // Preview fallback when offline/not connected
+    const state = readDemoState();
+    const camp = state.campaigns.find((c) => c.id === campaign_id);
+    if (!camp) throw new Error('Campaign not found.');
+    const netName = NETWORK_MAP[cleanNet]?.name || cleanNet;
+    const post_text = `Just checked out ${camp.title} by ${camp.advertiser_name} — genuinely worth a look if you're on ${netName}! ${camp.brief ? camp.brief + ' ' : ''}\n\n${camp.target_url}`;
+    return { post_text, network: cleanNet, style, model: 'preview' };
   }
 
   resetDemoData() {

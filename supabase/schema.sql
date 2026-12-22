@@ -16,6 +16,7 @@ create table if not exists public.postpay_campaigns (
   title text not null check (char_length(trim(title)) >= 3),
   target_url text not null check (target_url ~* '^https?://'),
   brief text not null default '',
+  generation_prompt text not null default '',
   -- JSONB map of preferred social networks -> payout per post in INR (₹)
   -- Example: {"instagram": 120, "x": 65, "youtube": 240, "linkedin": 110}
   networks jsonb not null,
