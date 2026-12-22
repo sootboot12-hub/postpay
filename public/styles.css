@@ -230,13 +230,143 @@ a:hover {
 .hero {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
 }
 
 .hero h1,
 .adv-header h1 {
   font-size: clamp(24px, 6vw, 31px);
   line-height: 1.15;
+}
+
+.hero .hero-headline {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: clamp(24px, 6.2vw, 32px);
+  line-height: 1.18;
+}
+
+.hero-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.24em;
+}
+
+.hero-social-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.08em 0.36em 0.1em 0.3em;
+  border-radius: 10px;
+  background: var(--net-bg, var(--wash));
+  border: 1px solid var(--border);
+  border-color: color-mix(in srgb, var(--net-color, var(--ink)) 22%, transparent);
+  color: var(--net-color, var(--ink));
+  transition:
+    background-color 0.36s ease,
+    border-color 0.36s ease,
+    color 0.36s ease;
+  vertical-align: middle;
+}
+
+.hero-social-track {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  height: 1.24em;
+  overflow: hidden;
+  transition: width 0.38s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.hero-social-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.24em;
+  height: 100%;
+  white-space: nowrap;
+  line-height: 1.2;
+  transition:
+    transform 0.38s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.28s ease;
+  will-change: transform, opacity;
+}
+
+.hero-social-item.is-animating {
+  position: absolute;
+  left: 0;
+  top: 0;
+}
+
+.hero-social-item.is-entering {
+  transform: translateY(105%);
+  opacity: 0;
+}
+
+.hero-social-item.is-active {
+  transform: translateY(0);
+  opacity: 1;
+}
+
+.hero-social-item.is-leaving {
+  transform: translateY(-105%);
+  opacity: 0;
+}
+
+.hero-social-icon {
+  width: 0.84em;
+  height: 0.84em;
+  color: currentColor;
+}
+
+.hero-upi {
+  color: var(--money);
+}
+
+/* ---------------- Social Brand Icons ---------------- */
+.social-icon {
+  width: 15px;
+  height: 15px;
+  display: inline-block;
+  flex-shrink: 0;
+  color: var(--net-color, currentColor);
+}
+
+.hero-social-icon.social-icon {
+  width: 0.84em;
+  height: 0.84em;
+  color: currentColor;
+}
+
+.net-label,
+.net-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.net-inline .social-icon {
+  width: 14px;
+  height: 14px;
+}
+
+.chip-net {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.chip.active .social-icon {
+  color: #fff;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero-social-pill,
+  .hero-social-track,
+  .hero-social-item {
+    transition: none !important;
+  }
 }
 
 .hero-sub {
@@ -988,6 +1118,7 @@ textarea {
   border-radius: var(--r-sm);
   padding: 10px 12px;
   min-height: 44px;
+  min-width: 0;
   font-family: inherit;
   font-size: 13.5px;
   font-weight: 600;
@@ -998,9 +1129,19 @@ textarea {
   gap: 6px;
 }
 
+.sheet-net-btn .net-label > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .sheet-net-btn.selected {
   border-color: var(--ink);
   background: var(--ink);
+  color: #fff;
+}
+
+.sheet-net-btn.selected .social-icon {
   color: #fff;
 }
 
@@ -1035,6 +1176,10 @@ textarea {
 .draft-label {
   font-weight: 600;
   color: var(--ink);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
 }
 
 .sheet-url-line {

@@ -147,6 +147,110 @@ function escapeHtml(str) {
     .replace(/'/g, '&#39;');
 }
 
+function socialIconHtml(netId, extraClass = '') {
+  const net = NETWORK_MAP[netId];
+  if (!net || !net.svgPath) return '';
+  const cls = extraClass ? `social-icon ${extraClass}` : 'social-icon';
+  const styleAttr = extraClass.includes('hero-social-icon')
+    ? ''
+    : ` style="--net-color:${escapeHtml(net.color || 'currentColor')}"`;
+  return `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true" focusable="false"${styleAttr}><path fill="currentColor" d="${net.svgPath}" /></svg>`;
+}
+
+function setDraftBoxLabel(networkId = '') {
+  const el = document.getElementById('ai-box-label');
+  if (!el) return;
+  if (!networkId) {
+    el.textContent = '2. Post text';
+    return;
+  }
+  const net = NETWORK_MAP[networkId] || { name: networkId };
+  el.innerHTML = `<span>2. Post for</span><span class="net-inline">${socialIconHtml(networkId)}<span>${escapeHtml(net.name)}</span></span>`;
+}
+
+// ---------------- Hero Social Rotator ----------------
+
+function startHeroSocialRotator() {
+  const pill = document.getElementById('hero-social-pill');
+  const track = document.getElementById('hero-social-track');
+  if (!pill || !track || SOCIAL_NETWORKS.length < 2) return;
+
+  const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+  let index = 0;
+  let paused = false;
+  let animTimer = null;
+
+  const buildItem = (net, classes) => {
+    const item = document.createElement('span');
+    item.className = classes;
+    item.dataset.net = net.id;
+    const label = net.headlineName || net.name;
+    item.innerHTML = `${socialIconHtml(net.id, 'hero-social-icon')}<span class="hero-social-name">${escapeHtml(label)}</span>`;
+    return item;
+  };
+
+  const settle = (keepEl) => {
+    clearTimeout(animTimer);
+    animTimer = null;
+    for (const child of Array.from(track.children)) {
+      if (child !== keepEl) child.remove();
+    }
+    keepEl.className = 'hero-social-item is-active';
+    track.style.width = '';
+  };
+
+  const advance = () => {
+    if (paused || document.hidden || state.view !== 'poster') return;
+
+    index = (index + 1) % SOCIAL_NETWORKS.length;
+    const nextNet = SOCIAL_NETWORKS[index];
+
+    const currentEl = track.querySelector('.hero-social-item.is-active') || track.firstElementChild;
+    if (!currentEl) return;
+
+    // Clean any leftover animating nodes if a prior tick was interrupted
+    settle(currentEl);
+
+    pill.style.setProperty('--net-color', nextNet.color || 'var(--ink)');
+    pill.style.setProperty('--net-bg', nextNet.bg || 'var(--wash)');
+
+    if (reducedMotion?.matches) {
+      const nextEl = buildItem(nextNet, 'hero-social-item is-active');
+      track.replaceChildren(nextEl);
+      return;
+    }
+
+    const currWidth = Math.ceil(currentEl.getBoundingClientRect().width);
+    const nextEl = buildItem(nextNet, 'hero-social-item is-animating is-entering');
+    track.appendChild(nextEl);
+    const nextWidth = Math.ceil(nextEl.getBoundingClientRect().width);
+
+    track.style.width = `${currWidth}px`;
+    currentEl.classList.add('is-animating');
+    // Force layout flush so the browser registers start width and start transform
+    void track.offsetWidth;
+
+    track.style.width = `${nextWidth}px`;
+    currentEl.classList.remove('is-active');
+    currentEl.classList.add('is-leaving');
+    nextEl.classList.remove('is-entering');
+    nextEl.classList.add('is-active');
+
+    animTimer = setTimeout(() => {
+      settle(nextEl);
+    }, 420);
+  };
+
+  pill.addEventListener('mouseenter', () => {
+    paused = true;
+  });
+  pill.addEventListener('mouseleave', () => {
+    paused = false;
+  });
+
+  setInterval(advance, 2400);
+}
+
 function safeHref(url) {
   return isValidHttpUrl(url) ? escapeHtml(url) : '#';
 }
@@ -554,7 +658,7 @@ function renderPosterRefer() {
               <div class="offer-brand">${escapeHtml(brand)}</div>
               <div style="display:flex;align-items:center;gap:8px;margin-top:3px;flex-wrap:wrap">
                 <strong>${escapeHtml(e.poster_name || 'Invited poster')}</strong>
-                <span class="muted">${escapeHtml(net.name)} · Post ${formatINR(e.post_payout_amount)}</span>
+                <span class="muted net-inline">${socialIconHtml(e.network)}<span>${escapeHtml(net.name)} · Post ${formatINR(e.post_payout_amount)}</span></span>
                 <strong class="mono text-money">+${formatINR(e.commission_amount)}</strong>
               </div>
             </div>
@@ -595,7 +699,7 @@ function renderPosterFilters() {
     `<button type="button" class="chip ${state.posterNetFilter === 'all' ? 'active' : ''}" data-pnet="all">All</button>`,
     ...activeNets.map(
       (n) =>
-        `<button type="button" class="chip ${state.posterNetFilter === n.id ? 'active' : ''}" data-pnet="${n.id}">${escapeHtml(n.name)}</button>`
+        `<button type="button" class="chip chip-net ${state.posterNetFilter === n.id ? 'active' : ''}" data-pnet="${n.id}">${socialIconHtml(n.id)}<span>${escapeHtml(n.name)}</span></button>`
     ),
   ].join('');
 }
@@ -638,7 +742,7 @@ function renderPosterOffers() {
               data-open-sheet="${escapeHtml(c.id)}"
               data-net="${escapeHtml(netId)}"
             >
-              <span>${escapeHtml(net.name)}</span>
+              <span class="net-label">${socialIconHtml(netId)}<span>${escapeHtml(net.name)}</span></span>
               <span class="mono">${formatINR(rate)}</span>
             </button>
           `;
@@ -722,7 +826,7 @@ function renderPosterEarnings() {
             <div>
               <div class="offer-brand">${escapeHtml(brand)}</div>
               <div style="display:flex;align-items:center;gap:8px;margin-top:3px;flex-wrap:wrap">
-                <strong>${escapeHtml(net.name)}</strong>
+                <strong class="net-inline">${socialIconHtml(s.network)}<span>${escapeHtml(net.name)}</span></strong>
                 <strong class="mono text-money">${formatINR(s.payout_amount)}</strong>
                 <span class="muted">· ${relativeTime(s.created_at)}</span>
               </div>
@@ -788,15 +892,15 @@ function closeSubmitSheet() {
 }
 
 function showPickNetworkPlaceholder() {
-  document.getElementById('ai-box-label').textContent = '2. Post text';
+  setDraftBoxLabel('');
   document.getElementById('ai-loading').classList.add('hidden');
   document.getElementById('ai-draft-wrap').classList.add('hidden');
   document.getElementById('ai-used-hint').classList.add('hidden');
   document.getElementById('ai-placeholder').classList.remove('hidden');
 }
 
-function renderDraftIntoBox(entry, netName) {
-  document.getElementById('ai-box-label').textContent = `2. Post for ${netName}`;
+function renderDraftIntoBox(entry, networkId) {
+  setDraftBoxLabel(networkId);
   document.getElementById('ai-draft-text').value = entry.post_text;
   document.getElementById('ai-placeholder').classList.add('hidden');
   document.getElementById('ai-loading').classList.add('hidden');
@@ -817,14 +921,14 @@ async function loadOrGeneratePostForCurrentNetwork() {
   const cached = getCachedDraft(camp, networkId);
   if (cached && !cached.used && cached.post_text) {
     state.aiRequestSeq += 1;
-    renderDraftIntoBox(cached, netName);
+    renderDraftIntoBox(cached, networkId);
     return;
   }
 
   const seq = ++state.aiRequestSeq;
   state.aiVariation += 1;
 
-  document.getElementById('ai-box-label').textContent = `2. Post for ${netName}`;
+  setDraftBoxLabel(networkId);
   document.getElementById('ai-placeholder').classList.add('hidden');
   document.getElementById('ai-used-hint').classList.add('hidden');
   document.getElementById('ai-loading-text').textContent = `Drafting ${netName} post...`;
@@ -840,7 +944,7 @@ async function loadOrGeneratePostForCurrentNetwork() {
     });
     if (seq !== state.aiRequestSeq) return;
     saveCachedDraft(camp, networkId, res);
-    renderDraftIntoBox({ post_text: res.post_text, used: false }, netName);
+    renderDraftIntoBox({ post_text: res.post_text, used: false }, networkId);
   } catch (err) {
     if (seq !== state.aiRequestSeq) return;
     document.getElementById('ai-loading').classList.add('hidden');
@@ -880,7 +984,7 @@ function renderSubmitSheet() {
           data-sheet-net="${escapeHtml(netId)}"
           ${canAfford ? '' : 'disabled'}
         >
-          <span>${escapeHtml(net.name)}</span>
+          <span class="net-label">${socialIconHtml(netId)}<span>${escapeHtml(net.name)}</span></span>
           <span class="mono">${formatINR(rate)}</span>
         </button>
       `;
@@ -891,10 +995,10 @@ function renderSubmitSheet() {
   const postInput = document.getElementById('poster-post-url');
   if (activeNet) {
     postInput.placeholder = activeNet.placeholder;
-    document.getElementById('ai-box-label').textContent = `2. Post for ${activeNet.name}`;
+    setDraftBoxLabel(state.sheetNetworkId);
   } else {
     postInput.placeholder = 'https://...';
-    document.getElementById('ai-box-label').textContent = '2. Post text';
+    setDraftBoxLabel('');
   }
 
   const rate = Number(camp.networks?.[state.sheetNetworkId] || 0);
@@ -984,7 +1088,7 @@ function renderAdvertiserNetworkList() {
     return `
       <div class="adv-net-row ${selected ? 'selected' : ''}">
         <label class="adv-net-toggle">
-          <span>${escapeHtml(net.name)}</span>
+          <span class="net-label">${socialIconHtml(net.id)}<span>${escapeHtml(net.name)}</span></span>
           <input type="checkbox" data-adv-net="${net.id}" ${selected ? 'checked' : ''} />
         </label>
         <div class="adv-rate-box">
@@ -1097,7 +1201,7 @@ function renderAdvertiserPayouts() {
               <div style="display:flex;align-items:center;gap:8px;margin-top:3px;flex-wrap:wrap">
                 <strong>${escapeHtml(s.poster_name)}</strong>
                 ${s.is_premium_poster ? `<span class="premium-pill">Premium</span>` : ''}
-                <span class="muted">${escapeHtml(net.name)}</span>
+                <span class="muted net-inline">${socialIconHtml(s.network)}<span>${escapeHtml(net.name)}</span></span>
                 <strong class="mono text-money">${formatINR(s.payout_amount)}</strong>
               </div>
             </div>
@@ -1194,7 +1298,7 @@ function renderAdvertiserCampaigns() {
       const chips = Object.entries(c.networks || {})
         .map(([netId, rate]) => {
           const net = NETWORK_MAP[netId] || { name: netId };
-          return `<span class="net-btn" style="cursor:default"><span>${escapeHtml(net.name)}</span><span class="mono">${formatINR(rate)}</span></span>`;
+          return `<span class="net-btn" style="cursor:default"><span class="net-label">${socialIconHtml(netId)}<span>${escapeHtml(net.name)}</span></span><span class="mono">${formatINR(rate)}</span></span>`;
         })
         .join('');
       const nextStatus = c.status === 'active' ? 'paused' : 'active';
@@ -2042,6 +2146,7 @@ async function boot() {
   } catch {}
 
   wireEvents();
+  startHeroSocialRotator();
   store.onChange((reason) => {
     if (reason.startsWith('realtime:')) {
       refreshData();
