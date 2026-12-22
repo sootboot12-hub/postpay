@@ -238,7 +238,7 @@ function startHeroSocialRotator() {
 
     animTimer = setTimeout(() => {
       settle(nextEl);
-    }, 420);
+    }, 320);
   };
 
   pill.addEventListener('mouseenter', () => {
@@ -285,17 +285,151 @@ function buildUpiPayUri({ upiId, name, amount, note }) {
   return `upi://pay?${params.toString()}`;
 }
 
+function getMotionMs(varName, fallback) {
+  const v = parseFloat(getComputedStyle(document.documentElement).getPropertyValue(varName));
+  return Number.isFinite(v) ? v : fallback;
+}
+
 function showToast(message, type = 'success') {
   const stack = document.getElementById('toast-stack');
   const el = document.createElement('div');
   el.className = `toast ${type}`;
   el.textContent = message;
   stack.appendChild(el);
+  requestAnimationFrame(() => {
+    void el.offsetHeight;
+    el.classList.add('is-open');
+  });
+  const closeMs = getMotionMs('--toast-close', 250);
   setTimeout(() => {
-    el.style.opacity = '0';
-    el.style.transition = 'opacity 0.2s ease';
-    setTimeout(() => el.remove(), 200);
+    el.classList.remove('is-open');
+    setTimeout(() => el.remove(), closeMs + 40);
   }, 3000);
+}
+
+function shakeInput(el) {
+  if (!el) return;
+  el.classList.add('is-error');
+  el.classList.remove('is-shaking');
+  void el.offsetWidth;
+  el.classList.add('is-shaking');
+
+  const shakeMs = getMotionMs('--shake-dur-a', 80) * 2 + getMotionMs('--shake-dur-b', 60) * 2;
+  if (el._shakeTimer) clearTimeout(el._shakeTimer);
+  el._shakeTimer = setTimeout(() => el.classList.remove('is-shaking'), shakeMs + 20);
+
+  if (el._revertTimer) clearTimeout(el._revertTimer);
+  const hold = getMotionMs('--revert-hold', 3000);
+  el._revertTimer = setTimeout(() => {
+    el._revertTimer = null;
+    el.classList.remove('is-error');
+  }, shakeMs + hold);
+
+  if (!el._shakeInputBound) {
+    el._shakeInputBound = true;
+    el.addEventListener('input', () => {
+      if (el._revertTimer) {
+        clearTimeout(el._revertTimer);
+        el._revertTimer = null;
+      }
+      el.classList.remove('is-error', 'is-shaking');
+    });
+  }
+}
+
+function animatePanelReveal(el) {
+  if (!el) return;
+  el.classList.remove('tab-panel-enter');
+  void el.offsetWidth;
+  el.classList.add('tab-panel-enter');
+}
+
+function syncTabIndicator(bar, animate = true) {
+  if (!bar) return;
+  const indicator = bar.querySelector('.line-tabs-indicator');
+  const activeTab = bar.querySelector('.line-tab.active');
+  if (!indicator || !activeTab) return;
+  if (bar.offsetParent === null || activeTab.offsetWidth === 0) return;
+
+  const shouldAnimate = animate && bar.classList.contains('is-ready');
+  if (!shouldAnimate) {
+    const prev = indicator.style.transition;
+    indicator.style.transition = 'none';
+    indicator.style.transform = `translateX(${activeTab.offsetLeft}px)`;
+    indicator.style.width = `${activeTab.offsetWidth}px`;
+    void indicator.offsetWidth;
+    indicator.style.transition = prev;
+    bar.classList.add('is-ready');
+  } else {
+    indicator.style.transform = `translateX(${activeTab.offsetLeft}px)`;
+    indicator.style.width = `${activeTab.offsetWidth}px`;
+  }
+}
+
+function syncAllTabIndicators(animate = false) {
+  document.querySelectorAll('.line-tabs[data-tab-bar]').forEach((bar) => syncTabIndicator(bar, animate));
+}
+
+function setSheetOpen(backdropEl, open) {
+  if (!backdropEl) return;
+  if (open) {
+    backdropEl.inert = false;
+    backdropEl.setAttribute('aria-hidden', 'false');
+    void backdropEl.offsetHeight;
+    backdropEl.dataset.state = 'open';
+  } else {
+    backdropEl.dataset.state = 'closed';
+    backdropEl.setAttribute('aria-hidden', 'true');
+    backdropEl.inert = true;
+  }
+}
+
+function bindSheetDragToDismiss(backdropId, onClose) {
+  const backdrop = document.getElementById(backdropId);
+  const panel = backdrop?.querySelector('.sheet');
+  if (!backdrop || !panel) return;
+
+  let drag = null;
+  const isMobileSheet = () => window.matchMedia('(max-width: 600px)').matches;
+  const threshold = () =>
+    parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--sheet-threshold')) || 30;
+
+  panel.addEventListener('pointerdown', (e) => {
+    if (!isMobileSheet() || backdrop.dataset.state !== 'open') return;
+    if (e.target.closest('button, a, input, textarea, select, label')) return;
+    if (!e.target.closest('.sheet-handle, .sheet-header')) return;
+    drag = {
+      startY: e.clientY,
+      t: performance.now(),
+      d: 0,
+      size: panel.offsetHeight || 400,
+    };
+    try {
+      panel.setPointerCapture(e.pointerId);
+    } catch {}
+    panel.classList.add('is-dragging');
+  });
+
+  panel.addEventListener('pointermove', (e) => {
+    if (!drag) return;
+    let d = e.clientY - drag.startY;
+    if (d < 0) d *= 0.2;
+    drag.d = d;
+    panel.style.translate = `0 ${d}px`;
+  });
+
+  const endDrag = () => {
+    if (!drag) return;
+    const v = drag.d / Math.max(1, performance.now() - drag.t);
+    const shouldClose = drag.d > (drag.size * threshold()) / 100 || v > 0.6;
+    panel.classList.remove('is-dragging');
+    panel.style.translate = '';
+    drag = null;
+    if (shouldClose) onClose();
+  };
+
+  panel.addEventListener('pointerup', endDrag);
+  panel.addEventListener('pointercancel', endDrag);
 }
 
 async function copyText(text, successMsg = 'Copied') {
@@ -378,6 +512,7 @@ function renderAll() {
   renderAdvertiserPayouts();
   renderAdvertiserCampaigns();
   if (state.sheetCampaignId) renderSubmitSheet();
+  requestAnimationFrame(() => syncAllTabIndicators(false));
 }
 
 function clearLocalUserInputs() {
@@ -416,8 +551,9 @@ function openAuthSheet({ tab = 'signup', note = '', hideSignupUpi = false, onAut
   }
 
   renderAuthUI();
-  document.getElementById('auth-sheet').classList.remove('hidden');
+  setSheetOpen(document.getElementById('auth-sheet'), true);
   document.body.style.overflow = 'hidden';
+  requestAnimationFrame(() => syncTabIndicator(document.querySelector('[data-tab-bar="auth"]'), false));
 
   if (!store.isAuthenticated()) {
     setTimeout(() => {
@@ -430,7 +566,7 @@ function openAuthSheet({ tab = 'signup', note = '', hideSignupUpi = false, onAut
 function closeAuthSheet({ clearPending = true } = {}) {
   state.authOpen = false;
   if (clearPending) state.pendingAfterAuth = null;
-  document.getElementById('auth-sheet').classList.add('hidden');
+  setSheetOpen(document.getElementById('auth-sheet'), false);
   document.body.style.overflow = state.sheetCampaignId ? 'hidden' : '';
 }
 
@@ -483,11 +619,16 @@ function renderAuthUI() {
       noteEl.textContent = state.authContextNote;
       noteEl.classList.toggle('hidden', !state.authContextNote);
     }
-    document.getElementById('authtab-signup')?.classList.toggle('active', state.authTab === 'signup');
-    document.getElementById('authtab-login')?.classList.toggle('active', state.authTab === 'login');
+    const signupTab = document.getElementById('authtab-signup');
+    const loginTab = document.getElementById('authtab-login');
+    signupTab?.classList.toggle('active', state.authTab === 'signup');
+    signupTab?.setAttribute('aria-selected', String(state.authTab === 'signup'));
+    loginTab?.classList.toggle('active', state.authTab === 'login');
+    loginTab?.setAttribute('aria-selected', String(state.authTab === 'login'));
     document.getElementById('signup-form')?.classList.toggle('hidden', state.authTab !== 'signup');
     document.getElementById('login-form')?.classList.toggle('hidden', state.authTab !== 'login');
     document.getElementById('signup-upi-fields')?.classList.toggle('hidden', state.authHideSignupUpi);
+    requestAnimationFrame(() => syncTabIndicator(document.querySelector('[data-tab-bar="auth"]'), true));
   }
 }
 
@@ -499,23 +640,38 @@ function renderViewSwitch() {
   document.getElementById('btn-toggle-role').textContent = isPoster ? 'Advertise' : 'Open ads';
   document.getElementById('btn-footer-adv').textContent = isPoster ? 'Advertise →' : '← Open ads';
 
-  document.getElementById('ptab-offers').classList.toggle('active', state.posterTab === 'offers');
-  document.getElementById('ptab-earnings').classList.toggle('active', state.posterTab === 'earnings');
-  document.getElementById('ptab-refer').classList.toggle('active', state.posterTab === 'refer');
+  const ptabOffers = document.getElementById('ptab-offers');
+  const ptabEarnings = document.getElementById('ptab-earnings');
+  const ptabRefer = document.getElementById('ptab-refer');
+  ptabOffers.classList.toggle('active', state.posterTab === 'offers');
+  ptabOffers.setAttribute('aria-selected', String(state.posterTab === 'offers'));
+  ptabEarnings.classList.toggle('active', state.posterTab === 'earnings');
+  ptabEarnings.setAttribute('aria-selected', String(state.posterTab === 'earnings'));
+  ptabRefer.classList.toggle('active', state.posterTab === 'refer');
+  ptabRefer.setAttribute('aria-selected', String(state.posterTab === 'refer'));
   document.getElementById('poster-panel-offers').classList.toggle('hidden', state.posterTab !== 'offers');
   document.getElementById('poster-panel-earnings').classList.toggle('hidden', state.posterTab !== 'earnings');
   document.getElementById('poster-panel-refer').classList.toggle('hidden', state.posterTab !== 'refer');
 
   const atabCreate = document.getElementById('atab-create');
+  const atabPayouts = document.getElementById('atab-payouts');
+  const atabCampaigns = document.getElementById('atab-campaigns');
   atabCreate.classList.toggle('active', state.advTab === 'create');
+  atabCreate.setAttribute('aria-selected', String(state.advTab === 'create'));
   atabCreate.textContent = state.editingCampaignId ? 'Edit ad' : 'New ad';
-  document.getElementById('atab-payouts').classList.toggle('active', state.advTab === 'payouts');
-  document.getElementById('atab-campaigns').classList.toggle('active', state.advTab === 'campaigns');
+  atabPayouts.classList.toggle('active', state.advTab === 'payouts');
+  atabPayouts.setAttribute('aria-selected', String(state.advTab === 'payouts'));
+  atabCampaigns.classList.toggle('active', state.advTab === 'campaigns');
+  atabCampaigns.setAttribute('aria-selected', String(state.advTab === 'campaigns'));
   document.getElementById('adv-panel-create').classList.toggle('hidden', state.advTab !== 'create');
   document.getElementById('adv-panel-payouts').classList.toggle('hidden', state.advTab !== 'payouts');
   document.getElementById('adv-panel-campaigns').classList.toggle('hidden', state.advTab !== 'campaigns');
 
   renderEditModeBanner();
+  requestAnimationFrame(() => {
+    syncTabIndicator(document.querySelector('[data-tab-bar="poster"]'), true);
+    syncTabIndicator(document.querySelector('[data-tab-bar="advertiser"]'), true);
+  });
 }
 
 let lastHydratedProfile = '';
@@ -554,7 +710,15 @@ function renderUpiSection() {
     }
   }
 
-  document.getElementById('upi-form-wrap').classList.toggle('hidden', !state.editingUpi);
+  const upiCard = document.getElementById('upi-card');
+  const upiWrap = document.getElementById('upi-form-wrap');
+  const upiBtn = document.getElementById('btn-edit-upi');
+  if (upiCard) upiCard.dataset.open = String(Boolean(state.editingUpi));
+  if (upiBtn) upiBtn.setAttribute('aria-expanded', String(Boolean(state.editingUpi)));
+  if (upiWrap) {
+    upiWrap.setAttribute('aria-hidden', String(!state.editingUpi));
+    upiWrap.inert = !state.editingUpi;
+  }
 }
 
 function buildReferralShareUrl(code) {
@@ -873,7 +1037,7 @@ function openSubmitSheet(campaignId, preferredNetworkId = '') {
     hint.textContent = 'Post must be public so the advertiser can verify it.';
     hint.className = 'field-hint';
   }
-  document.getElementById('submit-sheet').classList.remove('hidden');
+  setSheetOpen(document.getElementById('submit-sheet'), true);
   document.body.style.overflow = 'hidden';
 
   if (state.sheetNetworkId) {
@@ -887,8 +1051,8 @@ function closeSubmitSheet() {
   state.sheetCampaignId = '';
   state.sheetNetworkId = '';
   state.aiRequestSeq += 1;
-  document.getElementById('submit-sheet').classList.add('hidden');
-  document.body.style.overflow = '';
+  setSheetOpen(document.getElementById('submit-sheet'), false);
+  document.body.style.overflow = state.authOpen ? 'hidden' : '';
 }
 
 function showPickNetworkPlaceholder() {
@@ -931,7 +1095,10 @@ async function loadOrGeneratePostForCurrentNetwork() {
   setDraftBoxLabel(networkId);
   document.getElementById('ai-placeholder').classList.add('hidden');
   document.getElementById('ai-used-hint').classList.add('hidden');
-  document.getElementById('ai-loading-text').textContent = `Drafting ${netName} post...`;
+  const loadText = `Drafting ${netName} post...`;
+  const loadEl = document.getElementById('ai-loading-text');
+  loadEl.textContent = loadText;
+  loadEl.dataset.text = loadText;
   document.getElementById('ai-loading').classList.remove('hidden');
   document.getElementById('ai-draft-wrap').classList.add('hidden');
 
@@ -1349,6 +1516,9 @@ function renderAdvertiserCampaigns() {
 function switchToView(viewName) {
   state.view = viewName;
   renderViewSwitch();
+  const activeView = document.getElementById(viewName === 'poster' ? 'view-poster' : 'view-advertiser');
+  animatePanelReveal(activeView);
+  requestAnimationFrame(() => syncAllTabIndicators(false));
   window.scrollTo({ top: 0, behavior: 'smooth' });
   if (viewName === 'advertiser' && !state.advSubmissionsLoaded) {
     refreshData({ includeAllSubmissions: true });
@@ -1527,10 +1697,12 @@ function wireEvents() {
     const upiApp = form.upi_app.value;
 
     if (fullName.length < 2) {
+      shakeInput(form.full_name);
       showToast('Enter the account holder full name.', 'error');
       return;
     }
     if (!isValidUpiId(upiId)) {
+      shakeInput(form.upi_id);
       showToast('Enter a valid UPI ID (e.g. yourname@okicici, yourname@ybl, yourname@paytm).', 'error');
       return;
     }
@@ -1577,8 +1749,11 @@ function wireEvents() {
 
   document.querySelectorAll('[data-poster-tab]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      state.posterTab = btn.dataset.posterTab;
+      const nextTab = btn.dataset.posterTab;
+      if (state.posterTab === nextTab) return;
+      state.posterTab = nextTab;
       renderViewSwitch();
+      animatePanelReveal(document.getElementById(`poster-panel-${nextTab}`));
     });
   });
 
@@ -1713,6 +1888,7 @@ function wireEvents() {
     const input = document.getElementById('claim-ref-input');
     const code = normalizeReferralCode(input.value);
     if (!code) {
+      shakeInput(input);
       showToast('Enter an invite code (e.g. PP-XXXXXX).', 'error');
       return;
     }
@@ -1866,11 +2042,13 @@ function wireEvents() {
       return;
     }
     if (!isValidHttpUrl(postUrl)) {
+      shakeInput(document.getElementById('poster-post-url'));
       showToast('Enter a valid live post link starting with https:// or http://', 'error');
       return;
     }
     const dup = findLocalDuplicateSubmission(postUrl);
     if (dup) {
+      shakeInput(document.getElementById('poster-post-url'));
       showToast(`Duplicate link blocked (already ${dup.status}).`, 'error');
       return;
     }
@@ -1940,8 +2118,11 @@ function wireEvents() {
   // Advertiser Events
   document.querySelectorAll('[data-adv-tab]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      state.advTab = btn.dataset.advTab;
+      const nextTab = btn.dataset.advTab;
+      if (state.advTab === nextTab) return;
+      state.advTab = nextTab;
       renderViewSwitch();
+      animatePanelReveal(document.getElementById(`adv-panel-${nextTab}`));
       if (state.advTab === 'payouts') {
         refreshData({ includeAllSubmissions: true });
       }
@@ -2147,6 +2328,15 @@ async function boot() {
 
   wireEvents();
   startHeroSocialRotator();
+  bindSheetDragToDismiss('submit-sheet', closeSubmitSheet);
+  bindSheetDragToDismiss('auth-sheet', () => closeAuthSheet());
+  // Enable :active press feedback on iOS Safari
+  document.addEventListener('touchstart', () => {}, { passive: true });
+  requestAnimationFrame(() => syncAllTabIndicators(false));
+  window.addEventListener('resize', () => syncAllTabIndicators(false));
+  if (document.fonts?.ready) {
+    document.fonts.ready.then(() => syncAllTabIndicators(false));
+  }
   store.onChange((reason) => {
     if (reason.startsWith('realtime:')) {
       refreshData();

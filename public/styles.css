@@ -23,6 +23,90 @@
   --r-sm: 8px;
   --r-md: 12px;
   --r-lg: 14px;
+
+  /* ── transitions.dev Motion Tokens ─────────────────────────────── */
+  --duration-stagger: 40ms;
+  --duration-micro: 80ms;
+  --duration-quick: 150ms;
+  --duration-fast: 250ms;
+  --duration-medium: 350ms;
+  --duration-slow: 400ms;
+  --duration-very-slow: 500ms;
+
+  --ease-smooth-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in-out: ease-in-out;
+  --ease-out: ease-out;
+  --ease-linear: linear;
+  --ease-bounce: cubic-bezier(0.34, 1.36, 0.64, 1);
+
+  --distance-micro: 4px;
+  --distance-small: 6px;
+  --distance-base: 8px;
+  --distance-medium: 12px;
+
+  --scale-large: 0.96;
+  --scale-medium: 0.97;
+  --scale-small: 0.98;
+  --scale-tiny: 0.99;
+
+  --blur-small: 2px;
+  --blur-medium: 3px;
+
+  /* Per-recipe semantic tokens */
+  --resize-dur: 300ms;
+  --resize-ease: var(--ease-smooth-out);
+
+  --modal-open-dur: 250ms;
+  --modal-close-dur: 150ms;
+  --modal-scale: 0.96;
+  --modal-scale-close: 0.96;
+  --modal-ease: var(--ease-smooth-out);
+
+  --sheet-open-dur: 400ms;
+  --sheet-close-dur: 250ms;
+  --sheet-open-ease: var(--ease-smooth-out);
+  --sheet-close-ease: var(--ease-smooth-out);
+  --sheet-threshold: 30;
+
+  --acc-expand: 250ms;
+  --acc-collapse: 250ms;
+  --acc-ease: var(--ease-smooth-out);
+
+  --tabs-dur: 250ms;
+  --tabs-ease: var(--ease-smooth-out);
+
+  --toast-open: 350ms;
+  --toast-close: 250ms;
+  --toast-distance: 16px;
+  --toast-blur: 2px;
+  --toast-scale: 0.97;
+  --toast-ease: var(--ease-smooth-out);
+
+  --press-hover-in: 120ms;
+  --press-hover-out: 200ms;
+  --press-dur: 80ms;
+  --press-release: 150ms;
+  --press-scale: 0.97;
+  --press-icon-scale: 0.95;
+  --press-ease: var(--ease-smooth-out);
+
+  --focus-ring-width: 1.5px;
+  --focus-ring-offset: -1.5px;
+  --focus-ring-color: #585858;
+
+  --shimmer-dur: 2000ms;
+  --shimmer-base: #7f847f;
+  --shimmer-highlight: #111312;
+  --shimmer-band: 400%;
+  --shimmer-ease: linear;
+
+  --shake-distance: 6px;
+  --shake-overshoot: 4px;
+  --shake-dur-a: 80ms;
+  --shake-dur-b: 60ms;
+  --shake-ease: var(--ease-smooth-out);
+  --revert-hold: 3000ms;
+  --revert-dur: 280ms;
 }
 
 *,
@@ -264,9 +348,9 @@ a:hover {
   border-color: color-mix(in srgb, var(--net-color, var(--ink)) 22%, transparent);
   color: var(--net-color, var(--ink));
   transition:
-    background-color 0.36s ease,
-    border-color 0.36s ease,
-    color 0.36s ease;
+    background-color var(--duration-fast) var(--ease-smooth-out),
+    border-color var(--duration-fast) var(--ease-smooth-out),
+    color var(--duration-fast) var(--ease-smooth-out);
   vertical-align: middle;
 }
 
@@ -276,7 +360,8 @@ a:hover {
   align-items: center;
   height: 1.24em;
   overflow: hidden;
-  transition: width 0.38s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: width var(--resize-dur) var(--resize-ease);
+  will-change: width;
 }
 
 .hero-social-item {
@@ -286,10 +371,12 @@ a:hover {
   height: 100%;
   white-space: nowrap;
   line-height: 1.2;
+  filter: blur(0);
   transition:
-    transform 0.38s cubic-bezier(0.22, 1, 0.36, 1),
-    opacity 0.28s ease;
-  will-change: transform, opacity;
+    transform var(--duration-fast) var(--ease-smooth-out),
+    filter var(--duration-fast) var(--ease-smooth-out),
+    opacity var(--duration-quick) var(--ease-in-out);
+  will-change: transform, filter, opacity;
 }
 
 .hero-social-item.is-animating {
@@ -300,16 +387,19 @@ a:hover {
 
 .hero-social-item.is-entering {
   transform: translateY(105%);
+  filter: blur(var(--blur-small));
   opacity: 0;
 }
 
 .hero-social-item.is-active {
   transform: translateY(0);
+  filter: blur(0);
   opacity: 1;
 }
 
 .hero-social-item.is-leaving {
   transform: translateY(-105%);
+  filter: blur(var(--blur-small));
   opacity: 0;
 }
 
@@ -359,14 +449,6 @@ a:hover {
 
 .chip.active .social-icon {
   color: #fff;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .hero-social-pill,
-  .hero-social-track,
-  .hero-social-item {
-    transition: none !important;
-  }
 }
 
 .hero-sub {
@@ -442,6 +524,34 @@ a:hover {
 }
 
 .upi-editor {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows var(--acc-collapse) var(--acc-ease);
+}
+
+.upi-strip[data-open='true'] .upi-editor {
+  grid-template-rows: 1fr;
+  transition: grid-template-rows var(--acc-expand) var(--acc-ease);
+}
+
+.upi-editor-inner {
+  overflow: hidden;
+  opacity: 0;
+  filter: blur(var(--blur-small));
+  transition:
+    opacity var(--acc-collapse) var(--acc-ease),
+    filter var(--acc-collapse) var(--acc-ease);
+}
+
+.upi-strip[data-open='true'] .upi-editor-inner {
+  opacity: 1;
+  filter: blur(0);
+  transition:
+    opacity var(--acc-expand) var(--acc-ease),
+    filter var(--acc-expand) var(--acc-ease);
+}
+
+.upi-editor-inner > form {
   margin-top: 14px;
   padding-top: 14px;
   border-top: 1px solid var(--border);
@@ -463,14 +573,31 @@ a:hover {
   gap: 8px;
 }
 
-/* ---------------- Underline Tabs ---------------- */
+/* ---------------- Underline Tabs (transitions.dev sliding indicator) ---------------- */
 .line-tabs {
+  position: relative;
   display: flex;
   gap: 20px;
   border-bottom: 1px solid var(--border);
 }
 
+.line-tabs-indicator {
+  position: absolute;
+  left: 0;
+  bottom: -1px;
+  height: 2px;
+  width: 0;
+  background: var(--ink);
+  transform: translateX(0);
+  transition:
+    transform var(--tabs-dur) var(--tabs-ease),
+    width var(--tabs-dur) var(--tabs-ease);
+  will-change: transform, width;
+  pointer-events: none;
+}
+
 .line-tab {
+  position: relative;
   border: none;
   border-bottom: 2px solid transparent;
   margin-bottom: -1px;
@@ -484,11 +611,39 @@ a:hover {
   display: inline-flex;
   align-items: center;
   gap: 7px;
+  transition: color var(--tabs-dur) var(--tabs-ease);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .line-tab:not(.active):hover {
+    color: var(--ink);
+  }
 }
 
 .line-tab.active {
   color: var(--ink);
+}
+
+/* Fallback underline if JS hasn't positioned the sliding indicator yet */
+.line-tabs:not(.is-ready) .line-tab.active {
   border-bottom-color: var(--ink);
+}
+
+.tab-panel-enter {
+  animation: t-panel-fade var(--duration-fast) var(--ease-smooth-out);
+}
+
+@keyframes t-panel-fade {
+  from {
+    opacity: 0;
+    transform: translateY(var(--distance-micro));
+    filter: blur(var(--blur-small));
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+    filter: blur(0);
+  }
 }
 
 .tab-num {
@@ -798,6 +953,7 @@ textarea {
   font-size: 16px;
   color: var(--ink);
   background: #fff;
+  transition: border-color var(--duration-quick) var(--ease-out);
 }
 
 input:focus,
@@ -805,6 +961,41 @@ select:focus,
 textarea:focus {
   outline: none;
   border-color: var(--ink);
+}
+
+/* Keyboard focus ring (transitions.dev 41-focus-ring — instant, no transition on outline) */
+button,
+a,
+input,
+select,
+textarea {
+  outline: none;
+}
+
+button:focus-visible,
+a:focus-visible,
+select:focus-visible {
+  outline: var(--focus-ring-width) solid var(--focus-ring-color);
+  outline-offset: var(--focus-ring-offset);
+}
+
+/* Error state shake (transitions.dev 12-error-state-shake) */
+.is-error {
+  border-color: var(--danger) !important;
+  transition: border-color var(--revert-dur) var(--ease-out);
+}
+
+.is-shaking {
+  animation: t-input-shake calc(var(--shake-dur-a) * 2 + var(--shake-dur-b) * 2) linear;
+  will-change: transform;
+}
+
+@keyframes t-input-shake {
+  0%     { transform: translateX(0);                                  animation-timing-function: var(--shake-ease); }
+  28.57% { transform: translateX(var(--shake-distance));              animation-timing-function: var(--shake-ease); }
+  57.14% { transform: translateX(calc(var(--shake-distance) * -1));   animation-timing-function: var(--shake-ease); }
+  78.57% { transform: translateX(var(--shake-overshoot));             animation-timing-function: var(--shake-ease); }
+  100%   { transform: translateX(0); }
 }
 
 textarea {
@@ -829,7 +1020,45 @@ textarea {
   padding-left: 30px;
 }
 
-/* ---------------- Buttons ---------------- */
+/* ---------------- Buttons (transitions.dev 39-button-press-and-hover) ---------------- */
+.btn,
+.nav-btn,
+.chip,
+.net-btn,
+.sheet-net-btn,
+.icon-btn {
+  transition:
+    scale var(--press-release) var(--press-ease),
+    background-color var(--press-hover-out) ease,
+    border-color var(--press-hover-out) ease,
+    color var(--press-hover-out) ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .btn:hover:not(:disabled),
+  .nav-btn:hover,
+  .chip:hover,
+  .net-btn:hover,
+  .sheet-net-btn:hover:not(:disabled),
+  .icon-btn:hover {
+    transition-duration: var(--press-release), var(--press-hover-in), var(--press-hover-in), var(--press-hover-in);
+  }
+}
+
+.btn:active:not(:disabled),
+.nav-btn:active,
+.chip:active,
+.net-btn:active,
+.sheet-net-btn:active:not(:disabled) {
+  scale: var(--press-scale);
+  transition-duration: var(--press-dur), var(--press-hover-in), var(--press-hover-in), var(--press-hover-in);
+}
+
+.icon-btn:active {
+  scale: var(--press-icon-scale);
+  transition-duration: var(--press-dur), var(--press-hover-in), var(--press-hover-in), var(--press-hover-in);
+}
+
 .btn {
   border: 1px solid transparent;
   border-radius: var(--r-sm);
@@ -871,17 +1100,9 @@ textarea {
   color: #fff;
 }
 
-.btn-primary:hover:not(:disabled) {
-  background: var(--money-hover);
-}
-
 .btn-dark {
   background: var(--ink);
   color: #fff;
-}
-
-.btn-dark:hover:not(:disabled) {
-  background: #272b28;
 }
 
 .btn-ghost {
@@ -890,14 +1111,39 @@ textarea {
   color: var(--ink);
 }
 
-.btn-ghost:hover:not(:disabled) {
-  background: var(--wash);
-}
-
 .btn-danger {
   background: var(--surface);
   border-color: #ebbdb9;
   color: var(--danger);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .btn-primary:hover:not(:disabled) {
+    background: var(--money-hover);
+  }
+
+  .btn-dark:hover:not(:disabled) {
+    background: #272b28;
+  }
+
+  .btn-ghost:hover:not(:disabled),
+  .icon-btn:hover {
+    background: var(--wash);
+  }
+
+  .btn-danger:hover:not(:disabled) {
+    background: var(--danger-tint);
+  }
+
+  .chip:not(.active):hover {
+    border-color: var(--ink);
+    color: var(--ink);
+  }
+
+  .sheet-net-btn:not(.selected):hover:not(:disabled) {
+    border-color: var(--ink);
+    background: var(--bg);
+  }
 }
 
 .icon-btn {
@@ -1049,16 +1295,31 @@ textarea {
   padding: 7px 10px;
 }
 
-/* ---------------- Bottom Sheet ---------------- */
+/* ---------------- Modal & Bottom Sheet (transitions.dev 06-modal + 44-drawer-sheet) ---------------- */
 .sheet-backdrop {
   position: fixed;
   inset: 0;
   z-index: 80;
-  background: rgba(17, 19, 18, 0.45);
+  background: rgba(17, 19, 18, 0.42);
   display: flex;
   align-items: center;
   justify-content: center;
   padding: 16px;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition:
+    opacity var(--modal-close-dur) var(--modal-ease),
+    visibility 0s linear var(--modal-close-dur);
+}
+
+.sheet-backdrop[data-state='open'] {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transition:
+    opacity var(--modal-open-dur) var(--modal-ease),
+    visibility 0s linear 0s;
 }
 
 .sheet-backdrop.sheet-top {
@@ -1074,6 +1335,25 @@ textarea {
   border-radius: 16px;
   border: 1px solid var(--border);
   padding: 18px 18px calc(18px + env(safe-area-inset-bottom));
+  transform-origin: center;
+  transform: scale(var(--modal-scale-close));
+  opacity: 0;
+  transition:
+    transform var(--modal-close-dur) var(--modal-ease),
+    opacity var(--modal-close-dur) var(--modal-ease);
+  will-change: transform, opacity;
+}
+
+.sheet-backdrop[data-state='open'] .sheet {
+  transform: scale(1);
+  opacity: 1;
+  transition:
+    transform var(--modal-open-dur) var(--modal-ease),
+    opacity var(--modal-open-dur) var(--modal-ease);
+}
+
+.sheet.is-dragging {
+  transition: none !important;
 }
 
 .sheet-handle {
@@ -1230,6 +1510,40 @@ textarea {
   }
 }
 
+/* Shimmer text (transitions.dev 15-shimmer-text) */
+.t-shimmer {
+  position: relative;
+  display: inline-block;
+  color: var(--shimmer-base);
+}
+
+.t-shimmer::before {
+  content: attr(data-text);
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image: linear-gradient(
+    90deg,
+    transparent 0%,
+    transparent 40%,
+    var(--shimmer-highlight) 50%,
+    transparent 60%,
+    transparent 100%
+  );
+  background-size: var(--shimmer-band) 100%;
+  background-repeat: no-repeat;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  animation: t-shimmer var(--shimmer-dur) var(--shimmer-ease) infinite;
+}
+
+@keyframes t-shimmer {
+  0%   { background-position: 100% 0; }
+  100% { background-position: 0% 0; }
+}
+
 .draft-ready {
   display: flex;
   flex-direction: column;
@@ -1317,6 +1631,7 @@ textarea {
   pointer-events: none;
 }
 
+/* Toast open / close (transitions.dev 22-toast) */
 .toast {
   background: var(--ink);
   color: #fff;
@@ -1324,6 +1639,24 @@ textarea {
   border-radius: var(--r-sm);
   font-size: 13.5px;
   font-weight: 500;
+  opacity: 0;
+  transform: translateY(var(--toast-distance)) scale(var(--toast-scale));
+  filter: blur(var(--toast-blur));
+  will-change: transform, opacity, filter;
+  transition:
+    opacity var(--toast-close) var(--toast-ease),
+    transform var(--toast-close) var(--toast-ease),
+    filter var(--toast-close) var(--toast-ease);
+}
+
+.toast.is-open {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  filter: blur(0);
+  transition:
+    opacity var(--toast-open) var(--toast-ease),
+    transform var(--toast-open) var(--toast-ease),
+    filter var(--toast-open) var(--toast-ease);
 }
 
 .toast.error {
@@ -1597,6 +1930,15 @@ textarea {
   .sheet-backdrop {
     align-items: flex-end;
     padding: 0;
+    transition:
+      opacity var(--sheet-close-dur) var(--sheet-close-ease),
+      visibility 0s linear var(--sheet-close-dur);
+  }
+
+  .sheet-backdrop[data-state='open'] {
+    transition:
+      opacity var(--sheet-open-dur) var(--sheet-open-ease),
+      visibility 0s linear 0s;
   }
 
   .sheet {
@@ -1604,6 +1946,18 @@ textarea {
     border-radius: 18px 18px 0 0;
     border-bottom: none;
     padding-top: 10px;
+    transform: none;
+    opacity: 1;
+    translate: 0 100%;
+    transition: translate var(--sheet-close-dur) var(--sheet-close-ease);
+    will-change: translate;
+  }
+
+  .sheet-backdrop[data-state='open'] .sheet {
+    transform: none;
+    opacity: 1;
+    translate: 0 0;
+    transition: translate var(--sheet-open-dur) var(--sheet-open-ease);
   }
 
   .sheet-handle {
@@ -1613,5 +1967,42 @@ textarea {
     border-radius: 999px;
     background: var(--border-strong);
     margin: 0 auto 12px;
+    cursor: grab;
+    touch-action: none;
+  }
+
+  .sheet-header {
+    touch-action: none;
+  }
+}
+
+/* ---------------- Reduced Motion Guard (transitions.dev) ---------------- */
+@media (prefers-reduced-motion: reduce) {
+  .hero-social-pill,
+  .hero-social-track,
+  .hero-social-item,
+  .upi-editor,
+  .upi-editor-inner,
+  .line-tabs-indicator,
+  .line-tab,
+  .sheet-backdrop,
+  .sheet,
+  .toast {
+    transition: none !important;
+  }
+
+  .btn:active,
+  .nav-btn:active,
+  .chip:active,
+  .net-btn:active,
+  .sheet-net-btn:active,
+  .icon-btn:active {
+    scale: none !important;
+  }
+
+  .tab-panel-enter,
+  .is-shaking,
+  .t-shimmer::before {
+    animation: none !important;
   }
 }

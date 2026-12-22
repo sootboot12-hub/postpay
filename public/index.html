@@ -84,7 +84,7 @@
         </div>
 
         <!-- Compact UPI Strip (Expands on Demand — Never Hogs Mobile Above-the-Fold) -->
-        <section class="upi-strip" id="upi-card" aria-label="UPI payout settings">
+        <section class="upi-strip t-acc" id="upi-card" data-open="false" aria-label="UPI payout settings">
           <div class="upi-row" id="upi-summary-row">
             <div class="upi-row-left">
               <span class="dot" id="upi-strip-dot"></span>
@@ -93,10 +93,11 @@
                 <strong class="mono upi-row-val" id="upi-bar-text">Not set yet</strong>
               </div>
             </div>
-            <button type="button" class="btn btn-sm btn-ghost" id="btn-edit-upi">Set UPI</button>
+            <button type="button" class="btn btn-sm btn-ghost" id="btn-edit-upi" aria-expanded="false" aria-controls="upi-form-wrap">Set UPI</button>
           </div>
 
-          <div class="upi-editor hidden" id="upi-form-wrap">
+          <div class="upi-editor t-acc-panel" id="upi-form-wrap" aria-hidden="true" inert>
+            <div class="upi-editor-inner t-acc-panel-inner">
             <form id="upi-form" class="form-stack-tight" novalidate>
               <div class="field-grid-2">
                 <div class="field">
@@ -148,18 +149,20 @@
                 </div>
               </div>
             </form>
+            </div>
           </div>
         </section>
 
         <!-- Clean Underline Tabs -->
-        <div class="line-tabs" role="tablist">
-          <button type="button" class="line-tab active" data-poster-tab="offers" id="ptab-offers">
+        <div class="line-tabs" role="tablist" data-tab-bar="poster">
+          <span class="line-tabs-indicator" aria-hidden="true"></span>
+          <button type="button" class="line-tab active" data-poster-tab="offers" id="ptab-offers" role="tab" aria-selected="true">
             Open ads <span class="tab-num mono" id="count-offers">0</span>
           </button>
-          <button type="button" class="line-tab" data-poster-tab="earnings" id="ptab-earnings">
+          <button type="button" class="line-tab" data-poster-tab="earnings" id="ptab-earnings" role="tab" aria-selected="false">
             My posts <span class="tab-num mono text-money" id="pill-my-earned">₹0</span>
           </button>
-          <button type="button" class="line-tab" data-poster-tab="refer" id="ptab-refer">
+          <button type="button" class="line-tab" data-poster-tab="refer" id="ptab-refer" role="tab" aria-selected="false">
             Refer <span class="tab-num mono text-money" id="pill-ref-earned">0.5%</span>
           </button>
         </div>
@@ -292,14 +295,15 @@
           </p>
         </header>
 
-        <div class="line-tabs" role="tablist">
-          <button type="button" class="line-tab active" data-adv-tab="create" id="atab-create">
+        <div class="line-tabs" role="tablist" data-tab-bar="advertiser">
+          <span class="line-tabs-indicator" aria-hidden="true"></span>
+          <button type="button" class="line-tab active" data-adv-tab="create" id="atab-create" role="tab" aria-selected="true">
             New ad
           </button>
-          <button type="button" class="line-tab" data-adv-tab="payouts" id="atab-payouts">
+          <button type="button" class="line-tab" data-adv-tab="payouts" id="atab-payouts" role="tab" aria-selected="false">
             Payouts <span class="tab-num mono text-amber" id="count-adv-pending">0</span>
           </button>
-          <button type="button" class="line-tab" data-adv-tab="campaigns" id="atab-campaigns">
+          <button type="button" class="line-tab" data-adv-tab="campaigns" id="atab-campaigns" role="tab" aria-selected="false">
             Your ads <span class="tab-num mono" id="count-adv-campaigns">0</span>
           </button>
         </div>
@@ -444,7 +448,7 @@
   <!-- =======================================================================
        BOTTOM SHEET: POST & SUBMIT LINK
   ======================================================================== -->
-  <div class="sheet-backdrop hidden" id="submit-sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
+  <div class="sheet-backdrop" id="submit-sheet" data-state="closed" role="dialog" aria-modal="true" aria-labelledby="sheet-title" aria-hidden="true" inert>
     <div class="sheet">
       <div class="sheet-handle" aria-hidden="true"></div>
       <div class="sheet-header">
@@ -484,7 +488,7 @@
 
           <div class="draft-loading hidden" id="ai-loading">
             <span class="spinner" aria-hidden="true"></span>
-            <span id="ai-loading-text">Drafting post...</span>
+            <span class="t-shimmer" id="ai-loading-text" data-text="Drafting post...">Drafting post...</span>
           </div>
 
           <div class="draft-ready hidden" id="ai-draft-wrap">
@@ -551,7 +555,7 @@
   <!-- =======================================================================
        BOTTOM SHEET: SIGN UP / LOG IN / ACCOUNT
   ======================================================================== -->
-  <div class="sheet-backdrop sheet-top hidden" id="auth-sheet" role="dialog" aria-modal="true" aria-labelledby="auth-sheet-title">
+  <div class="sheet-backdrop sheet-top" id="auth-sheet" data-state="closed" role="dialog" aria-modal="true" aria-labelledby="auth-sheet-title" aria-hidden="true" inert>
     <div class="sheet">
       <div class="sheet-handle" aria-hidden="true"></div>
       <div class="sheet-header">
@@ -566,11 +570,12 @@
       <div id="auth-guest-view" class="sheet-body">
         <div class="auth-note hidden" id="auth-context-note"></div>
 
-        <div class="line-tabs auth-tabs" role="tablist">
-          <button type="button" class="line-tab active" data-auth-tab="signup" id="authtab-signup">
+        <div class="line-tabs auth-tabs" role="tablist" data-tab-bar="auth">
+          <span class="line-tabs-indicator" aria-hidden="true"></span>
+          <button type="button" class="line-tab active" data-auth-tab="signup" id="authtab-signup" role="tab" aria-selected="true">
             Sign up
           </button>
-          <button type="button" class="line-tab" data-auth-tab="login" id="authtab-login">
+          <button type="button" class="line-tab" data-auth-tab="login" id="authtab-login" role="tab" aria-selected="false">
             Log in
           </button>
         </div>
