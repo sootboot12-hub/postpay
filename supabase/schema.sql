@@ -1048,6 +1048,8 @@ begin
     raise exception 'Cancelled referral earnings cannot be paid.';
   elsif v_row.status = 'paid' then
     return v_row;
+  elsif v_row.status <> 'earned' then
+    raise exception 'Referral bonus can only be paid after the invited post is marked paid.';
   end if;
 
   update public.postpay_referral_earnings

@@ -92,9 +92,11 @@ export const UPI_REGEX = /^[a-zA-Z0-9._-]{2,256}@[a-zA-Z]{2,64}$/;
 export const REFERRAL_COMMISSION_RATE = 0.005; // 0.5%
 
 export function computeReferralCommission(payoutAmount) {
-  const n = Number(payoutAmount || 0);
-  if (!Number.isFinite(n) || n <= 0) return 0;
-  return Math.max(0.01, Math.round(n * REFERRAL_COMMISSION_RATE * 100) / 100);
+  const paise = Math.round(Number(payoutAmount || 0) * 100);
+  if (!Number.isFinite(paise) || paise <= 0) return 0;
+  // Exact integer half-away-from-zero 0.5% (5 / 1000), matching PostgreSQL numeric round(x * 0.005, 2)
+  const commPaise = Math.max(1, Math.floor((paise * 5 + 500) / 1000));
+  return commPaise / 100;
 }
 
 export function normalizeReferralCode(code) {

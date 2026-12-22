@@ -123,10 +123,11 @@ function markCurrentDraftUsed(reason = 'copied') {
 function formatINR(value) {
   const num = Number(value || 0);
   if (!Number.isFinite(num)) return '₹0';
+  const clean = Math.round(num * 100) / 100;
   return (
     '₹' +
-    num.toLocaleString('en-IN', {
-      minimumFractionDigits: num % 1 === 0 ? 0 : 2,
+    clean.toLocaleString('en-IN', {
+      minimumFractionDigits: clean % 1 === 0 ? 0 : 2,
       maximumFractionDigits: 2,
     })
   );
