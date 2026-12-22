@@ -206,8 +206,15 @@
           </button>
         </div>
 
-        <!-- Advertiser Tab 1: Create Ad Form -->
+        <!-- Advertiser Tab 1: Create / Edit Ad Form -->
         <div id="adv-panel-create" class="card">
+          <div class="edit-banner hidden" id="adv-edit-banner">
+            <div>
+              <strong>Editing Ad</strong>
+              <span class="muted" id="adv-edit-label"></span>
+            </div>
+            <button type="button" class="btn btn-sm btn-ghost" id="btn-cancel-edit">Cancel</button>
+          </div>
           <form id="advertiser-form" class="form-stack" novalidate>
             <div class="field-grid-2">
               <div class="field">

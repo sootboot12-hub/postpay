@@ -598,6 +598,118 @@ export class PostPayStore {
     return created;
   }
 
+  async updateCampaign(campaignId, input) {
+    if (!campaignId) throw new Error('Campaign ID is required.');
+
+    const advertiser_name = String(input.advertiser_name || '').trim();
+    const title = String(input.title || '').trim();
+    const target_url = String(input.target_url || '').trim();
+    const brief = String(input.brief || '').trim();
+    const total_budget = Math.round(Number(input.total_budget) * 100) / 100;
+    const networks = {};
+
+    for (const [netId, rateRaw] of Object.entries(input.networks || {})) {
+      const rate = Number(rateRaw);
+      if (!NETWORK_MAP[netId]) continue;
+      if (!Number.isFinite(rate) || rate <= 0) {
+        throw new Error(`Enter a valid ₹ payout rate (> 0) for ${NETWORK_MAP[netId].name}.`);
+      }
+      networks[netId] = Math.round(rate * 100) / 100;
+    }
+
+    if (advertiser_name.length < 2) throw new Error('Enter your brand or advertiser name.');
+    if (title.length < 3) throw new Error('Enter a clear ad title (at least 3 characters).');
+    if (!isValidHttpUrl(target_url)) {
+      throw new Error('Enter a valid website link starting with https:// or http://');
+    }
+    const rateValues = Object.values(networks);
+    if (rateValues.length === 0) {
+      throw new Error('Select at least one preferred social network and set its payout per post.');
+    }
+    if (!Number.isFinite(total_budget) || total_budget <= 0) {
+      throw new Error('Enter a valid total budget greater than ₹0.');
+    }
+    const maxRate = Math.max(...rateValues);
+    const minRate = Math.min(...rateValues);
+    if (maxRate > total_budget) {
+      throw new Error(
+        `Total budget (₹${total_budget}) must be at least your highest network payout (₹${maxRate}).`
+      );
+    }
+
+    // Fetch current campaign to preserve already-spent budget accurately
+    let existing = null;
+    if (this.mode === 'supabase') {
+      if (!this.schemaReady) {
+        throw new Error('Run supabase/schema.sql in your Supabase SQL Editor first.');
+      }
+      const { data, error } = await this.supabase
+        .from('postpay_campaigns')
+        .select('*')
+        .eq('id', campaignId)
+        .single();
+      if (error || !data) throw new Error(error?.message || 'Ad not found.');
+      existing = {
+        ...data,
+        total_budget: Number(data.total_budget),
+        remaining_budget: Number(data.remaining_budget),
+      };
+    } else {
+      const state = readDemoState();
+      existing = state.campaigns.find((c) => c.id === campaignId);
+      if (!existing) throw new Error('Ad not found.');
+    }
+
+    const spent = Math.max(0, Math.round((existing.total_budget - existing.remaining_budget) * 100) / 100);
+    if (total_budget < spent) {
+      throw new Error(
+        `Total budget cannot be lower than ₹${spent} already spent on approved/paid posts.`
+      );
+    }
+
+    const remaining_budget = Math.round((total_budget - spent) * 100) / 100;
+    let status = existing.status;
+    if (status === 'completed' && remaining_budget >= minRate) {
+      status = 'active';
+    } else if (status === 'active' && remaining_budget < minRate) {
+      status = 'completed';
+    }
+
+    const patch = {
+      advertiser_name,
+      title,
+      target_url,
+      brief,
+      networks,
+      total_budget,
+      remaining_budget,
+      status,
+    };
+
+    if (this.mode === 'supabase') {
+      const { data, error } = await this.supabase
+        .from('postpay_campaigns')
+        .update(patch)
+        .eq('id', campaignId)
+        .select()
+        .single();
+      if (error) throw new Error(error.message);
+      this.emitChange('campaigns');
+      return {
+        ...data,
+        total_budget: Number(data.total_budget),
+        remaining_budget: Number(data.remaining_budget),
+      };
+    }
+
+    const state = readDemoState();
+    const target = state.campaigns.find((c) => c.id === campaignId);
+    Object.assign(target, patch, { updated_at: new Date().toISOString() });
+    writeDemoState(state);
+    this.emitChange('campaigns');
+    return target;
+  }
+
   async updateCampaignStatus(campaignId, status) {
     if (!['active', 'paused', 'completed'].includes(status)) {
       throw new Error('Invalid campaign status.');

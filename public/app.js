@@ -23,6 +23,7 @@ const state = {
     x: 65,
     youtube: 240,
   },
+  editingCampaignId: null,
   payingSubmissionId: null,
   campaigns: [],
   submissions: [],
@@ -165,12 +166,15 @@ function renderViewSwitch() {
   document.getElementById('poster-panel-earnings').classList.toggle('hidden', state.posterTab !== 'earnings');
 
   // Advertiser subtabs
-  document.getElementById('atab-create').classList.toggle('active', state.advTab === 'create');
+  const atabCreate = document.getElementById('atab-create');
+  atabCreate.classList.toggle('active', state.advTab === 'create');
+  atabCreate.textContent = state.editingCampaignId ? 'Edit Ad' : 'Create Ad';
   document.getElementById('atab-payouts').classList.toggle('active', state.advTab === 'payouts');
   document.getElementById('atab-campaigns').classList.toggle('active', state.advTab === 'campaigns');
   document.getElementById('adv-panel-create').classList.toggle('hidden', state.advTab !== 'create');
   document.getElementById('adv-panel-payouts').classList.toggle('hidden', state.advTab !== 'payouts');
   document.getElementById('adv-panel-campaigns').classList.toggle('hidden', state.advTab !== 'campaigns');
+  renderEditModeBanner();
 }
 
 let lastHydratedProfile = '';
@@ -438,6 +442,65 @@ function renderSubmitSheet() {
 
 // ---------------- Advertiser Renderers ----------------
 
+function renderEditModeBanner() {
+  const banner = document.getElementById('adv-edit-banner');
+  const label = document.getElementById('adv-edit-label');
+  const submitBtn = document.getElementById('btn-create-campaign');
+
+  if (!state.editingCampaignId) {
+    banner.classList.add('hidden');
+    submitBtn.textContent = 'Publish Ad';
+    return;
+  }
+
+  const camp = state.campaigns.find((c) => c.id === state.editingCampaignId);
+  banner.classList.remove('hidden');
+  if (camp) {
+    const spent = Math.max(0, Math.round((camp.total_budget - camp.remaining_budget) * 100) / 100);
+    label.textContent =
+      spent > 0
+        ? `${camp.title} · ${formatINR(spent)} already spent`
+        : `${camp.advertiser_name} · ${camp.title}`;
+  }
+  submitBtn.textContent = 'Save Changes';
+}
+
+function startEditingCampaign(campaignId) {
+  const camp = state.campaigns.find((c) => c.id === campaignId);
+  if (!camp) return;
+
+  state.editingCampaignId = camp.id;
+  state.advTab = 'create';
+
+  const form = document.getElementById('advertiser-form');
+  form.advertiser_name.value = camp.advertiser_name || '';
+  form.title.value = camp.title || '';
+  form.target_url.value = camp.target_url || '';
+  form.brief.value = camp.brief || '';
+  form.total_budget.value = String(camp.total_budget);
+
+  state.selectedAdvNetworks = {};
+  for (const [netId, rate] of Object.entries(camp.networks || {})) {
+    state.selectedAdvNetworks[netId] = Number(rate);
+  }
+
+  renderViewSwitch();
+  renderAdvertiserNetworkList();
+  renderBudgetLine();
+  document.getElementById('adv-panel-create').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+function cancelEditingCampaign() {
+  state.editingCampaignId = null;
+  const form = document.getElementById('advertiser-form');
+  form.reset();
+  document.getElementById('adv-budget').value = '5000';
+  state.selectedAdvNetworks = { instagram: 120, x: 65, youtube: 240 };
+  renderViewSwitch();
+  renderAdvertiserNetworkList();
+  renderBudgetLine();
+}
+
 function renderAdvertiserNetworkList() {
   const wrap = document.getElementById('adv-network-list');
   wrap.innerHTML = SOCIAL_NETWORKS.map((net) => {
@@ -643,11 +706,14 @@ function renderAdvertiserCampaigns() {
 
           <div class="offer-actions">
             <span class="pool-left">Left: <strong class="mono">${formatINR(c.remaining_budget)}</strong> / ${formatINR(c.total_budget)}</span>
-            ${
-              c.status !== 'completed'
-                ? `<button type="button" class="btn btn-sm btn-ghost" data-toggle-camp="${escapeHtml(c.id)}" data-next="${nextStatus}">${c.status === 'active' ? 'Pause' : 'Resume'}</button>`
-                : ''
-            }
+            <div class="action-row">
+              <button type="button" class="btn btn-sm btn-outline" data-edit-camp="${escapeHtml(c.id)}">Edit</button>
+              ${
+                c.status !== 'completed'
+                  ? `<button type="button" class="btn btn-sm btn-ghost" data-toggle-camp="${escapeHtml(c.id)}" data-next="${nextStatus}">${c.status === 'active' ? 'Pause' : 'Resume'}</button>`
+                  : ''
+              }
+            </div>
           </div>
         </article>
       `;
@@ -898,25 +964,40 @@ function wireEvents() {
     });
   });
 
+  document.getElementById('btn-cancel-edit').addEventListener('click', () => {
+    cancelEditingCampaign();
+    state.advTab = 'campaigns';
+    renderViewSwitch();
+  });
+
   document.getElementById('advertiser-form').addEventListener('submit', async (e) => {
     e.preventDefault();
     const form = e.currentTarget;
     const btn = document.getElementById('btn-create-campaign');
     btn.disabled = true;
     try {
-      const created = await store.createCampaign({
+      const payload = {
         advertiser_name: form.advertiser_name.value,
         title: form.title.value,
         target_url: form.target_url.value,
         brief: form.brief.value,
         networks: { ...state.selectedAdvNetworks },
         total_budget: Number(form.total_budget.value),
-      });
-      form.reset();
-      document.getElementById('adv-budget').value = '5000';
-      state.selectedAdvNetworks = { instagram: 120, x: 65, youtube: 240 };
-      state.advTab = 'campaigns';
-      showToast(`Ad "${created.title}" is live!`);
+      };
+
+      if (state.editingCampaignId) {
+        const updated = await store.updateCampaign(state.editingCampaignId, payload);
+        cancelEditingCampaign();
+        state.advTab = 'campaigns';
+        showToast(`Saved changes to "${updated.title}"!`);
+      } else {
+        const created = await store.createCampaign(payload);
+        form.reset();
+        document.getElementById('adv-budget').value = '5000';
+        state.selectedAdvNetworks = { instagram: 120, x: 65, youtube: 240 };
+        state.advTab = 'campaigns';
+        showToast(`Ad "${created.title}" is live!`);
+      }
       await refreshData();
     } catch (err) {
       showToast(err.message, 'error');
@@ -981,6 +1062,11 @@ function wireEvents() {
     const copyBtn = e.target.closest('[data-copy]');
     if (copyBtn) {
       copyText(copyBtn.dataset.copy, 'Link copied!');
+      return;
+    }
+    const editBtn = e.target.closest('[data-edit-camp]');
+    if (editBtn) {
+      startEditingCampaign(editBtn.dataset.editCamp);
       return;
     }
     const toggleBtn = e.target.closest('[data-toggle-camp]');

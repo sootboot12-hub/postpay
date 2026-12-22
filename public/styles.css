@@ -976,6 +976,24 @@ textarea {
   border-radius: var(--radius-sm);
 }
 
+.edit-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 11px 13px;
+  margin-bottom: 14px;
+  border-radius: var(--radius-sm);
+  background: var(--amber-soft);
+  border: 1px solid var(--amber-border);
+}
+
+.edit-banner strong {
+  display: block;
+  font-size: 13.5px;
+  color: var(--amber);
+}
+
 .action-row {
   display: flex;
   flex-wrap: wrap;
@@ -1247,6 +1265,11 @@ textarea {
 
   .offer-actions .btn {
     width: 100%;
+  }
+
+  .offer-actions .action-row .btn {
+    width: auto;
+    flex: 1;
   }
 
   .upi-form-footer {
