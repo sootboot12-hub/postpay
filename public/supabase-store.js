@@ -89,6 +89,17 @@ export const SOCIAL_NETWORKS = [
 export const NETWORK_MAP = Object.fromEntries(SOCIAL_NETWORKS.map((n) => [n.id, n]));
 
 export const UPI_REGEX = /^[a-zA-Z0-9._-]{2,256}@[a-zA-Z]{2,64}$/;
+export const REFERRAL_COMMISSION_RATE = 0.005; // 0.5%
+
+export function computeReferralCommission(payoutAmount) {
+  const n = Number(payoutAmount || 0);
+  if (!Number.isFinite(n) || n <= 0) return 0;
+  return Math.max(0.01, Math.round(n * REFERRAL_COMMISSION_RATE * 100) / 100);
+}
+
+export function normalizeReferralCode(code) {
+  return String(code || '').trim().toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 16);
+}
 
 export function isValidHttpUrl(value) {
   try {
@@ -185,7 +196,15 @@ const STORAGE_KEYS = {
   sbConfig: 'postpay_supabase_config_v1',
   posterKey: 'postpay_poster_key_v1',
   demoData: 'postpay_demo_data_v1',
+  pendingRef: 'postpay_pending_ref_v1',
 };
+
+function makeLocalReferralCode() {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let out = 'PP-';
+  for (let i = 0; i < 6; i++) out += chars[Math.floor(Math.random() * chars.length)];
+  return out;
+}
 
 function makeUuid() {
   if (globalThis.crypto && typeof globalThis.crypto.randomUUID === 'function') {
@@ -290,6 +309,7 @@ function createDefaultDemoState() {
     campaigns,
     submissions,
     profiles: {},
+    referralEarnings: [],
   };
 }
 
@@ -339,6 +359,29 @@ export class PostPayStore {
   getPosterKey() {
     if (this.user && this.user.id) return this.user.id;
     return getOrCreateLocalPosterKey();
+  }
+
+  getPendingReferralCode() {
+    try {
+      return normalizeReferralCode(localStorage.getItem(STORAGE_KEYS.pendingRef) || '');
+    } catch {
+      return '';
+    }
+  }
+
+  setPendingReferralCode(code) {
+    const clean = normalizeReferralCode(code);
+    try {
+      if (clean) localStorage.setItem(STORAGE_KEYS.pendingRef, clean);
+      else localStorage.removeItem(STORAGE_KEYS.pendingRef);
+    } catch {}
+    return clean;
+  }
+
+  clearPendingReferralCode() {
+    try {
+      localStorage.removeItem(STORAGE_KEYS.pendingRef);
+    } catch {}
   }
 
   async init() {
@@ -872,26 +915,208 @@ export class PostPayStore {
       if (!this.schemaReady) {
         throw new Error('Run supabase/schema.sql in your Supabase SQL Editor first.');
       }
-      const { data, error } = await this.supabase
+      let { data, error } = await this.supabase
         .from('postpay_poster_profiles')
         .upsert(record, { onConflict: 'poster_key' })
         .select()
         .single();
       if (error) throw new Error(error.message);
+
+      // Auto-claim pending invite link & unlock PostPay Premium when saving UPI
+      const pendingCode = this.getPendingReferralCode();
+      if (pendingCode && !data.referred_by_poster_key && data.referral_code !== pendingCode) {
+        try {
+          data = await this.claimReferral(pendingCode);
+          this.clearPendingReferralCode();
+        } catch {
+          // Keep saved profile even if referral code was invalid or self-referral
+        }
+      }
+
       this.emitChange('profile');
       return data;
     }
 
     const state = readDemoState();
-    const saved = {
-      id: state.profiles[posterKey]?.id || makeUuid(),
+    const prev = state.profiles[posterKey] || {};
+    let saved = {
+      id: prev.id || makeUuid(),
+      referral_code: prev.referral_code || makeLocalReferralCode(),
+      referred_by_code: prev.referred_by_code || null,
+      referred_by_poster_key: prev.referred_by_poster_key || null,
+      is_premium: Boolean(prev.is_premium),
+      premium_since: prev.premium_since || null,
       ...record,
       updated_at: new Date().toISOString(),
     };
     state.profiles[posterKey] = saved;
     writeDemoState(state);
+
+    const pendingCode = this.getPendingReferralCode();
+    if (pendingCode && !saved.referred_by_poster_key && saved.referral_code !== pendingCode) {
+      try {
+        saved = await this.claimReferral(pendingCode);
+        this.clearPendingReferralCode();
+      } catch {}
+    }
+
     this.emitChange('profile');
     return saved;
+  }
+
+  // -------------------- Referrals (0.5% Commission) & PostPay Premium --------------------
+
+  async lookupReferralCode(code) {
+    const clean = normalizeReferralCode(code);
+    if (!clean || clean.length < 4) return null;
+
+    if (this.mode === 'supabase') {
+      if (!this.schemaReady) return null;
+      const { data, error } = await this.supabase.rpc('postpay_lookup_referral_code', {
+        p_code: clean,
+      });
+      if (error) return null;
+      return data || null;
+    }
+
+    const state = readDemoState();
+    const match = Object.values(state.profiles || {}).find(
+      (p) => normalizeReferralCode(p.referral_code) === clean
+    );
+    return match ? { referral_code: match.referral_code, referrer_name: match.full_name } : null;
+  }
+
+  async claimReferral(code) {
+    const clean = normalizeReferralCode(code);
+    if (!clean || clean.length < 4) {
+      throw new Error('Enter a valid invite code (e.g. PP-XXXXXX).');
+    }
+    const posterKey = this.getPosterKey();
+
+    if (this.mode === 'supabase') {
+      if (!this.schemaReady) {
+        throw new Error('Run supabase/schema.sql in your Supabase SQL Editor first.');
+      }
+      const { data, error } = await this.supabase.rpc('postpay_claim_referral', {
+        p_poster_key: posterKey,
+        p_referral_code: clean,
+      });
+      if (error) throw new Error(error.message);
+      this.clearPendingReferralCode();
+      this.emitChange('profile');
+      return data;
+    }
+
+    const state = readDemoState();
+    const poster = state.profiles[posterKey];
+    if (!poster) throw new Error('Save your UPI profile first to unlock PostPay Premium.');
+    if (poster.referred_by_poster_key) {
+      if (poster.referred_by_code === clean) return poster;
+      throw new Error('Referral invite already claimed on your account.');
+    }
+    const referrer = Object.values(state.profiles).find(
+      (p) => normalizeReferralCode(p.referral_code) === clean
+    );
+    if (!referrer) throw new Error(`Referral code ${clean} not found.`);
+    if (referrer.poster_key === poster.poster_key || referrer.upi_id === poster.upi_id) {
+      throw new Error('You cannot use your own referral code.');
+    }
+    poster.referred_by_code = referrer.referral_code;
+    poster.referred_by_poster_key = referrer.poster_key;
+    poster.is_premium = true;
+    poster.premium_since = poster.premium_since || new Date().toISOString();
+    writeDemoState(state);
+    this.clearPendingReferralCode();
+    this.emitChange('profile');
+    return poster;
+  }
+
+  async getReferralSummary() {
+    const posterKey = this.getPosterKey();
+    if (this.mode === 'supabase') {
+      if (!this.schemaReady) {
+        return { invited_count: 0, earned_amount: 0, paid_amount: 0, pending_amount: 0, earnings: [] };
+      }
+      const { data, error } = await this.supabase.rpc('postpay_get_referral_summary', {
+        p_poster_key: posterKey,
+      });
+      if (error) {
+        return { invited_count: 0, earned_amount: 0, paid_amount: 0, pending_amount: 0, earnings: [] };
+      }
+      return {
+        invited_count: Number(data?.invited_count || 0),
+        earned_amount: Number(data?.earned_amount || 0),
+        paid_amount: Number(data?.paid_amount || 0),
+        pending_amount: Number(data?.pending_amount || 0),
+        earnings: Array.isArray(data?.earnings)
+          ? data.earnings.map((e) => ({
+              ...e,
+              post_payout_amount: Number(e.post_payout_amount || 0),
+              commission_amount: Number(e.commission_amount || 0),
+            }))
+          : [],
+      };
+    }
+
+    const state = readDemoState();
+    const invited_count = Object.values(state.profiles || {}).filter(
+      (p) => p.referred_by_poster_key === posterKey
+    ).length;
+    const earnings = (state.referralEarnings || [])
+      .filter((e) => e.referrer_poster_key === posterKey)
+      .sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+    const earned_amount = earnings
+      .filter((e) => e.status === 'earned' || e.status === 'paid')
+      .reduce((s, e) => s + Number(e.commission_amount || 0), 0);
+    const paid_amount = earnings
+      .filter((e) => e.status === 'paid')
+      .reduce((s, e) => s + Number(e.commission_amount || 0), 0);
+    const pending_amount = earnings
+      .filter((e) => e.status === 'pending')
+      .reduce((s, e) => s + Number(e.commission_amount || 0), 0);
+    return { invited_count, earned_amount, paid_amount, pending_amount, earnings };
+  }
+
+  async listAllReferralEarnings(limit = 200) {
+    if (this.mode === 'supabase') {
+      if (!this.schemaReady) return [];
+      const { data, error } = await this.supabase
+        .from('postpay_referral_earnings')
+        .select('*')
+        .order('created_at', { ascending: false })
+        .limit(limit);
+      if (error) return [];
+      return (data || []).map((e) => ({
+        ...e,
+        post_payout_amount: Number(e.post_payout_amount || 0),
+        commission_amount: Number(e.commission_amount || 0),
+      }));
+    }
+    const state = readDemoState();
+    return [...(state.referralEarnings || [])].sort(
+      (a, b) => new Date(b.created_at) - new Date(a.created_at)
+    );
+  }
+
+  async payReferralEarning(earningId, payoutRef = '') {
+    if (this.mode === 'supabase') {
+      const { data, error } = await this.supabase.rpc('postpay_pay_referral_earning', {
+        p_earning_id: earningId,
+        p_payout_ref: String(payoutRef || '').trim(),
+      });
+      if (error) throw new Error(error.message);
+      this.emitChange('submissions');
+      return data;
+    }
+    const state = readDemoState();
+    const row = (state.referralEarnings || []).find((e) => e.id === earningId);
+    if (!row) throw new Error('Referral earning not found.');
+    row.status = 'paid';
+    row.payout_ref = String(payoutRef || '').trim() || row.payout_ref;
+    row.paid_at = new Date().toISOString();
+    writeDemoState(state);
+    this.emitChange('submissions');
+    return row;
   }
 
   // -------------------- Submissions & Payouts --------------------
@@ -1007,6 +1232,7 @@ export class PostPayStore {
         p_poster_upi_id: cleanUpi,
         p_network: network,
         p_post_url: cleanUrl,
+        p_referral_code: this.getPendingReferralCode() || '',
       });
       if (error) {
         if (error.code === '23505') {
@@ -1048,6 +1274,16 @@ export class PostPayStore {
       );
     }
 
+    const posterProfile = state.profiles?.[posterKey] || null;
+    const refProfile = posterProfile?.referred_by_poster_key
+      ? state.profiles?.[posterProfile.referred_by_poster_key]
+      : null;
+    const validRef =
+      refProfile && refProfile.poster_key !== posterKey && refProfile.upi_id !== cleanUpi
+        ? refProfile
+        : null;
+    const refCommission = validRef ? computeReferralCommission(rate) : 0;
+
     const sub = {
       id: makeUuid(),
       campaign_id,
@@ -1062,10 +1298,36 @@ export class PostPayStore {
       status: 'pending',
       payout_ref: '',
       notes: '',
+      is_premium_poster: Boolean(posterProfile?.is_premium),
+      referred_by_poster_key: validRef ? validRef.poster_key : null,
+      referral_commission: refCommission,
       created_at: new Date().toISOString(),
       reviewed_at: null,
     };
     state.submissions.unshift(sub);
+    if (validRef && refCommission > 0) {
+      state.referralEarnings = state.referralEarnings || [];
+      state.referralEarnings.unshift({
+        id: makeUuid(),
+        submission_id: sub.id,
+        campaign_id,
+        referrer_poster_key: validRef.poster_key,
+        referrer_code: validRef.referral_code,
+        referrer_name: validRef.full_name,
+        referrer_upi_id: validRef.upi_id,
+        poster_key: posterKey,
+        poster_name: cleanName,
+        network,
+        post_payout_amount: rate,
+        commission_rate: REFERRAL_COMMISSION_RATE,
+        commission_amount: refCommission,
+        status: 'pending',
+        payout_ref: '',
+        advertiser_name: campaign.advertiser_name,
+        campaign_title: campaign.title,
+        created_at: new Date().toISOString(),
+      });
+    }
     writeDemoState(state);
     this.emitChange('submissions');
     return sub;
@@ -1106,6 +1368,8 @@ export class PostPayStore {
       sub.status = 'rejected';
       sub.notes = String(notes || '').trim() || sub.notes;
       sub.reviewed_at = new Date().toISOString();
+      const refRow = (state.referralEarnings || []).find((e) => e.submission_id === sub.id);
+      if (refRow && refRow.status !== 'paid') refRow.status = 'cancelled';
     } else {
       if (sub.status === 'paid') {
         throw new Error('This submission has already been paid and cannot be paid again.');
@@ -1133,6 +1397,13 @@ export class PostPayStore {
       }
       if (String(notes || '').trim()) sub.notes = String(notes).trim();
       sub.reviewed_at = new Date().toISOString();
+      if (action === 'pay') {
+        const refRow = (state.referralEarnings || []).find((e) => e.submission_id === sub.id);
+        if (refRow && refRow.status === 'pending') {
+          refRow.status = 'earned';
+          refRow.earned_at = new Date().toISOString();
+        }
+      }
     }
 
     writeDemoState(state);

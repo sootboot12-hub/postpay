@@ -6,13 +6,14 @@ import {
   isValidUpiId,
   matchesNetworkHost,
   normalizePostUrl,
+  normalizeReferralCode,
 } from './supabase-store.js';
 
 const store = new PostPayStore();
 
 const state = {
   view: 'poster', // 'poster' | 'advertiser'
-  posterTab: 'offers', // 'offers' | 'earnings'
+  posterTab: 'offers', // 'offers' | 'earnings' | 'refer'
   advTab: 'create', // 'create' | 'payouts' | 'campaigns'
   posterNetFilter: 'all',
   advSubFilter: 'all',
@@ -31,6 +32,9 @@ const state = {
   campaigns: [],
   mySubmissions: [],
   submissions: [],
+  allReferralEarnings: [],
+  referralSummary: { invited_count: 0, earned_amount: 0, paid_amount: 0, pending_amount: 0, earnings: [] },
+  pendingInviteInfo: null, // { referral_code, referrer_name }
   advSubmissionsLoaded: false,
   profile: null,
   dupCheckSeq: 0,
@@ -211,15 +215,21 @@ async function refreshData({ includeAllSubmissions = false } = {}) {
       store.listCampaigns(),
       store.listMySubmissions(),
       store.getPosterProfile(),
+      store.getReferralSummary(),
     ];
-    if (needAllSubs) tasks.push(store.listSubmissions(200));
+    if (needAllSubs) {
+      tasks.push(store.listSubmissions(200));
+      tasks.push(store.listAllReferralEarnings(200));
+    }
 
     const results = await Promise.all(tasks);
     state.campaigns = results[0];
     state.mySubmissions = results[1];
     state.profile = results[2];
+    state.referralSummary = results[3] || state.referralSummary;
     if (needAllSubs) {
-      state.submissions = results[3];
+      state.submissions = results[4];
+      state.allReferralEarnings = results[5] || [];
       state.advSubmissionsLoaded = true;
     }
     renderAll();
@@ -236,9 +246,11 @@ async function refreshData({ includeAllSubmissions = false } = {}) {
 function renderAll() {
   renderViewSwitch();
   renderUpiSection();
+  renderInviteBanner();
   renderPosterFilters();
   renderPosterOffers();
   renderPosterEarnings();
+  renderPosterRefer();
   renderAdvertiserNetworkList();
   renderBudgetLine();
   renderAdvertiserPayouts();
@@ -256,8 +268,10 @@ function renderViewSwitch() {
 
   document.getElementById('ptab-offers').classList.toggle('active', state.posterTab === 'offers');
   document.getElementById('ptab-earnings').classList.toggle('active', state.posterTab === 'earnings');
+  document.getElementById('ptab-refer').classList.toggle('active', state.posterTab === 'refer');
   document.getElementById('poster-panel-offers').classList.toggle('hidden', state.posterTab !== 'offers');
   document.getElementById('poster-panel-earnings').classList.toggle('hidden', state.posterTab !== 'earnings');
+  document.getElementById('poster-panel-refer').classList.toggle('hidden', state.posterTab !== 'refer');
 
   const atabCreate = document.getElementById('atab-create');
   atabCreate.classList.toggle('active', state.advTab === 'create');
@@ -274,12 +288,16 @@ function renderViewSwitch() {
 let lastHydratedProfile = '';
 function renderUpiSection() {
   const hasUpi = Boolean(state.profile && isValidUpiId(state.profile.upi_id));
+  const isPremium = Boolean(state.profile?.is_premium);
+  document.getElementById('brand-premium-pill')?.classList.toggle('hidden', !isPremium);
   document.getElementById('top-upi-dot').classList.toggle('ready', hasUpi);
   document.getElementById('top-upi-label').textContent = hasUpi ? state.profile.upi_id : 'Add UPI';
 
   document.getElementById('upi-strip-dot').classList.toggle('ready', hasUpi);
   document.getElementById('upi-strip-label').textContent = hasUpi
-    ? `Payouts go to (${state.profile.full_name})`
+    ? isPremium
+      ? `PostPay Premium · ${state.profile.full_name}`
+      : `Payouts go to (${state.profile.full_name})`
     : 'UPI ID for receiving money';
   document.getElementById('upi-bar-text').textContent = hasUpi ? state.profile.upi_id : 'Not set yet';
   document.getElementById('btn-edit-upi').textContent = state.editingUpi
@@ -299,6 +317,107 @@ function renderUpiSection() {
   }
 
   document.getElementById('upi-form-wrap').classList.toggle('hidden', !state.editingUpi);
+}
+
+function buildReferralShareUrl(code) {
+  const base = `${location.origin}${location.pathname}`;
+  return `${base}?ref=${encodeURIComponent(code)}`;
+}
+
+function renderInviteBanner() {
+  const banner = document.getElementById('invite-banner');
+  if (!banner) return;
+  const pendingCode = store.getPendingReferralCode();
+  const alreadyBound = Boolean(state.profile?.is_premium || state.profile?.referred_by_poster_key);
+  const isOwnCode = Boolean(state.profile?.referral_code && state.profile.referral_code === pendingCode);
+
+  if (!pendingCode || alreadyBound || isOwnCode) {
+    banner.classList.add('hidden');
+    return;
+  }
+
+  banner.classList.remove('hidden');
+  const inviterName = state.pendingInviteInfo?.referrer_name || '';
+  document.getElementById('invite-banner-title').textContent = inviterName
+    ? `${inviterName} invited you — PostPay Premium unlocked free`
+    : `Invite code ${pendingCode} applied — unlock PostPay Premium`;
+  const hasUpi = Boolean(state.profile && isValidUpiId(state.profile.upi_id));
+  document.getElementById('invite-banner-sub').textContent = hasUpi
+    ? 'Tap Unlock to activate your free PostPay Premium perks now.'
+    : 'Save your UPI ID below to activate priority payouts & instant fresh post redrafts.';
+  document.getElementById('btn-invite-claim').textContent = hasUpi ? 'Unlock now' : 'Set UPI';
+}
+
+function renderPosterRefer() {
+  const sum = state.referralSummary || { invited_count: 0, earned_amount: 0, paid_amount: 0, pending_amount: 0, earnings: [] };
+  const hasUpi = Boolean(state.profile && isValidUpiId(state.profile.upi_id) && state.profile.referral_code);
+  const isPremium = Boolean(state.profile?.is_premium);
+
+  document.getElementById('pill-ref-earned').textContent =
+    sum.earned_amount > 0 ? formatINR(sum.earned_amount) : '0.5%';
+  document.getElementById('ref-stat-earned').textContent = formatINR(sum.earned_amount);
+  document.getElementById('ref-stat-pending').textContent = formatINR(sum.pending_amount);
+  document.getElementById('ref-stat-invited').textContent = String(sum.invited_count);
+
+  document.getElementById('ref-link-ready').classList.toggle('hidden', !hasUpi);
+  document.getElementById('ref-link-needs-upi').classList.toggle('hidden', hasUpi);
+
+  if (hasUpi) {
+    const shareUrl = buildReferralShareUrl(state.profile.referral_code);
+    document.getElementById('ref-invite-url').textContent = shareUrl;
+    document.getElementById('ref-code-val').textContent = state.profile.referral_code;
+  }
+
+  document.getElementById('ref-premium-active').classList.toggle('hidden', !isPremium);
+  document.getElementById('ref-claim-wrap').classList.toggle('hidden', isPremium);
+  if (isPremium && state.profile?.referred_by_code) {
+    document.getElementById('ref-premium-perks').textContent =
+      `Unlocked via invite code ${state.profile.referred_by_code} — your posts carry a priority Premium badge and you can generate fresh post angles anytime.`;
+  } else {
+    const pendingCode = store.getPendingReferralCode();
+    const claimInput = document.getElementById('claim-ref-input');
+    if (pendingCode && claimInput && !claimInput.value) {
+      claimInput.value = pendingCode;
+    }
+  }
+
+  const list = document.getElementById('ref-earnings-list');
+  const items = sum.earnings || [];
+  if (items.length === 0) {
+    list.innerHTML = `
+      <div class="empty-state">
+        <strong>No referral earnings yet</strong>
+        Share your invite link above. When invited posters get paid for posts, your 0.5% bonus shows up here automatically.
+      </div>
+    `;
+    return;
+  }
+
+  list.innerHTML = items
+    .map((e) => {
+      const net = NETWORK_MAP[e.network] || { name: e.network || 'Post' };
+      const brand = e.advertiser_name ? `${e.advertiser_name} · ${e.campaign_title || ''}` : 'Campaign post';
+      return `
+        <article class="offer-card">
+          <div class="offer-head">
+            <div>
+              <div class="offer-brand">${escapeHtml(brand)}</div>
+              <div style="display:flex;align-items:center;gap:8px;margin-top:3px;flex-wrap:wrap">
+                <strong>${escapeHtml(e.poster_name || 'Invited poster')}</strong>
+                <span class="muted">${escapeHtml(net.name)} · Post ${formatINR(e.post_payout_amount)}</span>
+                <strong class="mono text-money">+${formatINR(e.commission_amount)}</strong>
+              </div>
+            </div>
+            <span class="status-tag tag-${escapeHtml(e.status)}">${escapeHtml(e.status)}</span>
+          </div>
+          <div class="muted">
+            0.5% referral bonus · ${relativeTime(e.created_at)}
+            ${e.payout_ref ? ` · UTR <span class="mono text-money">${escapeHtml(e.payout_ref)}</span>` : ''}
+          </div>
+        </article>
+      `;
+    })
+    .join('');
 }
 
 function renderPosterFilters() {
@@ -622,6 +741,10 @@ function renderSubmitSheet() {
     ? `Submit link · ${formatINR(rate)}`
     : 'Submit link';
 
+  const isPremium = Boolean(state.profile?.is_premium);
+  document.getElementById('sheet-premium-pill')?.classList.toggle('hidden', !isPremium);
+  document.getElementById('btn-premium-redraft')?.classList.toggle('hidden', !isPremium || !state.sheetNetworkId);
+
   const hasUpi = Boolean(state.profile && isValidUpiId(state.profile.upi_id));
   document.getElementById('sheet-inline-upi').classList.toggle('hidden', hasUpi);
   document.getElementById('sheet-upi-ready').classList.toggle('hidden', !hasUpi);
@@ -779,6 +902,10 @@ function renderAdvertiserPayouts() {
     return;
   }
 
+  const refBySubId = Object.fromEntries(
+    (state.allReferralEarnings || []).map((e) => [e.submission_id, e])
+  );
+
   list.innerHTML = filtered
     .map((s) => {
       const net = NETWORK_MAP[s.network] || { name: s.network };
@@ -790,6 +917,16 @@ function renderAdvertiserPayouts() {
         note: `PostPay ${net.name}`,
       });
       const showUtr = state.payingSubmissionId === s.id;
+      const refEarn = refBySubId[s.id] || null;
+      const refUpiHref =
+        refEarn && refEarn.referrer_upi_id
+          ? buildUpiPayUri({
+              upiId: refEarn.referrer_upi_id,
+              name: refEarn.referrer_name || 'PostPay Referrer',
+              amount: refEarn.commission_amount,
+              note: 'PostPay 0.5% Referral',
+            })
+          : '';
 
       return `
         <article class="offer-card">
@@ -798,6 +935,7 @@ function renderAdvertiserPayouts() {
               <div class="offer-brand">${escapeHtml(title)}</div>
               <div style="display:flex;align-items:center;gap:8px;margin-top:3px;flex-wrap:wrap">
                 <strong>${escapeHtml(s.poster_name)}</strong>
+                ${s.is_premium_poster ? `<span class="premium-pill">Premium</span>` : ''}
                 <span class="muted">${escapeHtml(net.name)}</span>
                 <strong class="mono text-money">${formatINR(s.payout_amount)}</strong>
               </div>
@@ -820,6 +958,30 @@ function renderAdvertiserPayouts() {
           ${
             s.payout_ref
               ? `<div class="muted">Paid UTR: <span class="mono text-money">${escapeHtml(s.payout_ref)}</span></div>`
+              : ''
+          }
+
+          ${
+            refEarn && refEarn.status !== 'cancelled'
+              ? `
+                <div class="ref-adv-line">
+                  <span>
+                    Ref 0.5%: <strong class="mono text-money">${formatINR(refEarn.commission_amount)}</strong>
+                    → <span class="mono">${escapeHtml(refEarn.referrer_upi_id)}</span>
+                    <span class="status-tag tag-${escapeHtml(refEarn.status)}" style="margin-left:4px">${escapeHtml(refEarn.status)}</span>
+                  </span>
+                  ${
+                    refEarn.status === 'earned'
+                      ? `
+                        <span class="btn-pair">
+                          ${refUpiHref ? `<a href="${escapeHtml(refUpiHref)}" class="inline-link">Pay UPI</a>` : ''}
+                          <button type="button" class="inline-link" data-pay-ref="${escapeHtml(refEarn.id)}">Mark ref paid</button>
+                        </span>
+                      `
+                      : ''
+                  }
+                </div>
+              `
               : ''
           }
 
@@ -973,6 +1135,7 @@ function wireEvents() {
     const btn = document.getElementById('btn-save-upi');
     btn.disabled = true;
     try {
+      const hadPremium = Boolean(state.profile?.is_premium);
       const saved = await store.savePosterProfile({
         full_name: form.full_name.value,
         upi_id: form.upi_id.value,
@@ -982,8 +1145,12 @@ function wireEvents() {
       state.profile = saved;
       state.editingUpi = false;
       lastHydratedProfile = '';
-      showToast(`UPI saved: ${saved.upi_id}`);
-      renderUpiSection();
+      showToast(
+        !hadPremium && saved.is_premium
+          ? 'UPI saved & PostPay Premium unlocked!'
+          : `UPI saved: ${saved.upi_id}`
+      );
+      await refreshData();
     } catch (err) {
       showToast(err.message, 'error');
     } finally {
@@ -1027,6 +1194,102 @@ function wireEvents() {
   document.getElementById('btn-sheet-copy').addEventListener('click', () => {
     const url = document.getElementById('sheet-target-url').textContent;
     if (url) copyText(url, 'Link copied');
+  });
+
+  // PostPay Premium perk: instant fresh angle redraft anytime
+  document.getElementById('btn-premium-redraft')?.addEventListener('click', () => {
+    if (!state.profile?.is_premium || !state.sheetNetworkId) return;
+    markCurrentDraftUsed('premium-redraft');
+    loadOrGeneratePostForCurrentNetwork();
+  });
+
+  // Referral & Invite Banner Events
+  document.getElementById('btn-invite-claim')?.addEventListener('click', async () => {
+    const code = store.getPendingReferralCode();
+    const hasUpi = Boolean(state.profile && isValidUpiId(state.profile.upi_id));
+    if (!hasUpi) {
+      state.editingUpi = true;
+      renderUpiSection();
+      document.getElementById('upi-card').scrollIntoView({ behavior: 'smooth', block: 'center' });
+      setTimeout(() => document.getElementById('upi-full-name')?.focus(), 180);
+      return;
+    }
+    try {
+      state.profile = await store.claimReferral(code);
+      showToast('PostPay Premium unlocked!');
+      await refreshData();
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  });
+
+  document.getElementById('btn-ref-set-upi')?.addEventListener('click', () => {
+    state.editingUpi = true;
+    renderUpiSection();
+    document.getElementById('upi-card').scrollIntoView({ behavior: 'smooth', block: 'center' });
+    setTimeout(() => document.getElementById('upi-full-name')?.focus(), 180);
+  });
+
+  document.getElementById('btn-copy-ref-link')?.addEventListener('click', () => {
+    const code = state.profile?.referral_code;
+    if (!code) return;
+    copyText(buildReferralShareUrl(code), 'Invite link copied');
+  });
+
+  document.getElementById('btn-copy-ref-code')?.addEventListener('click', () => {
+    const code = state.profile?.referral_code;
+    if (!code) return;
+    copyText(code, 'Invite code copied');
+  });
+
+  document.getElementById('btn-share-ref-link')?.addEventListener('click', async () => {
+    const code = state.profile?.referral_code;
+    if (!code) return;
+    const url = buildReferralShareUrl(code);
+    const text = 'Join PostPay with my invite link to unlock PostPay Premium free & get paid via UPI to post links:';
+    if (navigator.share) {
+      try {
+        await navigator.share({ title: 'PostPay Premium Invite', text, url });
+        return;
+      } catch (err) {
+        if (err?.name === 'AbortError') return;
+      }
+    }
+    copyText(url, 'Invite link copied');
+  });
+
+  document.getElementById('claim-ref-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const input = document.getElementById('claim-ref-input');
+    const code = normalizeReferralCode(input.value);
+    if (!code) {
+      showToast('Enter an invite code (e.g. PP-XXXXXX).', 'error');
+      return;
+    }
+    const hasUpi = Boolean(state.profile && isValidUpiId(state.profile.upi_id));
+    if (!hasUpi) {
+      store.setPendingReferralCode(code);
+      state.pendingInviteInfo = await store.lookupReferralCode(code);
+      state.editingUpi = true;
+      renderInviteBanner();
+      renderUpiSection();
+      showToast('Save your UPI ID to unlock PostPay Premium.');
+      document.getElementById('upi-card').scrollIntoView({ behavior: 'smooth', block: 'center' });
+      setTimeout(() => document.getElementById('upi-full-name')?.focus(), 180);
+      return;
+    }
+    const btn = document.getElementById('btn-claim-ref');
+    btn.disabled = true;
+    try {
+      state.profile = await store.claimReferral(code);
+      input.value = '';
+      showToast('PostPay Premium unlocked!');
+      await refreshData();
+    } catch (err) {
+      showToast(err.message, 'error');
+    } finally {
+      btn.disabled = false;
+    }
   });
 
   document.getElementById('btn-copy-ai-post').addEventListener('click', () => {
@@ -1301,6 +1564,17 @@ function wireEvents() {
       }
       return;
     }
+    const payRefBtn = e.target.closest('[data-pay-ref]');
+    if (payRefBtn) {
+      try {
+        await store.payReferralEarning(payRefBtn.dataset.payRef);
+        showToast('Referral 0.5% marked paid');
+        await refreshData({ includeAllSubmissions: true });
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+      return;
+    }
     const revBtn = e.target.closest('[data-review]');
     if (revBtn) {
       try {
@@ -1340,12 +1614,42 @@ function wireEvents() {
 // ---------------- Boot ----------------
 
 async function boot() {
+  // Capture ?ref=PP-XXXXXX invite code from URL immediately
+  try {
+    const refParam = normalizeReferralCode(new URLSearchParams(location.search).get('ref') || '');
+    if (refParam && refParam.length >= 4) {
+      store.setPendingReferralCode(refParam);
+    }
+  } catch {}
+
   wireEvents();
   store.onChange((reason) => {
     if (reason.startsWith('realtime:')) refreshData();
   });
   await store.init();
   await refreshData();
+
+  const pendingCode = store.getPendingReferralCode();
+  if (pendingCode) {
+    if (
+      state.profile &&
+      isValidUpiId(state.profile.upi_id) &&
+      !state.profile.referred_by_poster_key &&
+      state.profile.referral_code !== pendingCode
+    ) {
+      try {
+        state.profile = await store.claimReferral(pendingCode);
+        showToast('PostPay Premium unlocked via invite!');
+        await refreshData();
+      } catch {
+        state.pendingInviteInfo = await store.lookupReferralCode(pendingCode);
+        renderInviteBanner();
+      }
+    } else if (!state.profile?.is_premium) {
+      state.pendingInviteInfo = await store.lookupReferralCode(pendingCode);
+      renderInviteBanner();
+    }
+  }
 }
 
 boot();

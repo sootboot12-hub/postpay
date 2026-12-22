@@ -21,6 +21,7 @@
         <button type="button" class="brand-btn" id="btn-go-home" aria-label="PostPay Home">
           <span class="brand-mark" aria-hidden="true">₹</span>
           <span class="brand-name">PostPay</span>
+          <span class="premium-pill hidden" id="brand-premium-pill">Premium</span>
           <span class="brand-version mono" id="app-version">v1.0.6</span>
         </button>
 
@@ -53,6 +54,15 @@
             </button>
           </p>
         </header>
+
+        <!-- Invite Landing Banner (only shown when arriving via ?ref=CODE before claiming) -->
+        <div class="invite-banner hidden" id="invite-banner">
+          <div class="invite-banner-text">
+            <strong id="invite-banner-title">You were invited to PostPay Premium</strong>
+            <span id="invite-banner-sub">Save your UPI ID below to unlock Premium perks free — priority payout badge &amp; fresh post redrafts.</span>
+          </div>
+          <button type="button" class="btn btn-sm btn-primary" id="btn-invite-claim">Unlock</button>
+        </div>
 
         <!-- Compact UPI Strip (Expands on Demand — Never Hogs Mobile Above-the-Fold) -->
         <section class="upi-strip" id="upi-card" aria-label="UPI payout settings">
@@ -130,6 +140,9 @@
           <button type="button" class="line-tab" data-poster-tab="earnings" id="ptab-earnings">
             My posts <span class="tab-num mono text-money" id="pill-my-earned">₹0</span>
           </button>
+          <button type="button" class="line-tab" data-poster-tab="refer" id="ptab-refer">
+            Refer <span class="tab-num mono text-money" id="pill-ref-earned">0.5%</span>
+          </button>
         </div>
 
         <!-- Tab A: Open Ads -->
@@ -156,6 +169,93 @@
           </div>
 
           <div id="poster-submissions-list" class="feed-list"></div>
+        </div>
+
+        <!-- Tab C: Refer & Earn (0.5% Commission + PostPay Premium) -->
+        <div id="poster-panel-refer" class="hidden">
+          <div class="stat-strip">
+            <div class="stat-cell">
+              <span>Earned (0.5%)</span>
+              <strong class="mono text-money" id="ref-stat-earned">₹0</strong>
+            </div>
+            <div class="stat-cell">
+              <span>Pending</span>
+              <strong class="mono text-amber" id="ref-stat-pending">₹0</strong>
+            </div>
+            <div class="stat-cell">
+              <span>Invited</span>
+              <strong class="mono" id="ref-stat-invited">0</strong>
+            </div>
+          </div>
+
+          <div class="feed-list">
+            <article class="offer-card" id="ref-share-card">
+              <div class="offer-head">
+                <div>
+                  <div class="offer-brand">Referral program · 0.5% lifetime cut</div>
+                  <h3 class="offer-title">Invite posters, earn on every paid post</h3>
+                </div>
+                <span class="status-tag tag-paid mono">0.5%</span>
+              </div>
+              <p class="offer-brief">
+                Friends who join via your link unlock <strong>PostPay Premium</strong> free (priority payouts &amp; instant fresh post redrafts). You earn <strong>0.5%</strong> on every paid post they submit.
+              </p>
+
+              <div id="ref-link-ready" class="hidden">
+                <div class="ref-link-box">
+                  <span class="mono ref-link-text" id="ref-invite-url"></span>
+                  <div class="btn-pair">
+                    <button type="button" class="btn btn-sm btn-dark" id="btn-copy-ref-link">Copy link</button>
+                    <button type="button" class="btn btn-sm btn-ghost" id="btn-share-ref-link">Share</button>
+                  </div>
+                </div>
+                <div class="ref-code-row">
+                  <span class="muted">Invite code: <strong class="mono" id="ref-code-val"></strong></span>
+                  <button type="button" class="inline-link" id="btn-copy-ref-code">Copy code</button>
+                </div>
+              </div>
+
+              <div id="ref-link-needs-upi" class="ref-setup-row">
+                <span class="muted">Save your UPI ID to generate your invite link and receive 0.5% payouts.</span>
+                <button type="button" class="btn btn-sm btn-primary" id="btn-ref-set-upi">Set UPI</button>
+              </div>
+            </article>
+
+            <article class="offer-card" id="ref-premium-card">
+              <div id="ref-premium-active" class="hidden">
+                <div class="offer-head">
+                  <div>
+                    <div class="offer-brand">Account tier</div>
+                    <h3 class="offer-title">PostPay Premium <span class="premium-pill">Active</span></h3>
+                  </div>
+                </div>
+                <p class="offer-brief" id="ref-premium-perks">
+                  Unlocked via referral invite — your posts show a priority Premium badge to advertisers and you can draft fresh post angles anytime.
+                </p>
+              </div>
+
+              <div id="ref-claim-wrap">
+                <div class="offer-brand">Have a friend's invite code?</div>
+                <p class="offer-brief" style="margin:4px 0 10px">
+                  Enter a referral code to unlock <strong>PostPay Premium</strong> free.
+                </p>
+                <form id="claim-ref-form" class="claim-row" novalidate>
+                  <input
+                    id="claim-ref-input"
+                    type="text"
+                    class="mono"
+                    maxlength="16"
+                    placeholder="PP-XXXXXX"
+                    autocomplete="off"
+                    spellcheck="false"
+                  />
+                  <button type="submit" class="btn btn-sm btn-primary" id="btn-claim-ref">Unlock Premium</button>
+                </form>
+              </div>
+            </article>
+
+            <div id="ref-earnings-list" class="feed-list"></div>
+          </div>
         </div>
       </section>
 
@@ -346,8 +446,14 @@
         <!-- Step 2: Ready-to-Paste Post + Target Link -->
         <div class="draft-panel" id="ai-gen-box">
           <div class="draft-head">
-            <span class="draft-label" id="ai-box-label">2. Post text</span>
-            <button type="button" class="inline-link" id="btn-sheet-copy">Copy link only</button>
+            <span class="draft-label-group">
+              <span class="draft-label" id="ai-box-label">2. Post text</span>
+              <span class="premium-pill hidden" id="sheet-premium-pill">Premium</span>
+            </span>
+            <div class="mini-actions">
+              <button type="button" class="inline-link hidden" id="btn-premium-redraft">New angle</button>
+              <button type="button" class="inline-link" id="btn-sheet-copy">Copy link only</button>
+            </div>
           </div>
 
           <a href="#" target="_blank" rel="noopener noreferrer" class="mono sheet-url-line" id="sheet-target-url"></a>
