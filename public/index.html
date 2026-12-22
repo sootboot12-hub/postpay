@@ -3,19 +3,19 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="theme-color" content="#0b6e4f" />
-  <title>PostPay — Post Links on Socials &amp; Earn via UPI</title>
+  <meta name="theme-color" content="#111312" />
+  <title>PostPay — Get Paid via UPI to Post Links</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link
-    href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Space+Grotesk:wght@600;700&display=swap"
+    href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Instrument+Sans:wght@400;500;600;700&display=swap"
     rel="stylesheet"
   />
   <link rel="stylesheet" href="./styles.css?v=2" />
 </head>
 <body>
   <div class="app-shell">
-    <!-- Minimal Mobile-First Topbar -->
+    <!-- Clean Architectural Header -->
     <header class="topbar">
       <div class="topbar-inner">
         <button type="button" class="brand-btn" id="btn-go-home" aria-label="PostPay Home">
@@ -25,12 +25,12 @@
         </button>
 
         <div class="topbar-right">
-          <button type="button" class="upi-chip-btn" id="btn-top-upi">
-            <span class="status-dot" id="top-upi-dot"></span>
+          <button type="button" class="nav-btn upi-nav-btn" id="btn-top-upi">
+            <span class="dot" id="top-upi-dot"></span>
             <span id="top-upi-label">Add UPI</span>
           </button>
-          <button type="button" class="adv-link-btn" id="btn-toggle-role">
-            For Advertisers
+          <button type="button" class="nav-link" id="btn-toggle-role">
+            Advertise
           </button>
         </div>
       </div>
@@ -38,68 +38,46 @@
 
     <main class="container">
       <!-- ===================================================================
-           VIEW 1 (DEFAULT): POSTERS — EARN BY POSTING
+           VIEW 1 (DEFAULT): POSTERS
       ==================================================================== -->
       <section id="view-poster" class="view-section">
-        <!-- Simple Poster-First Hero with Advertiser Sub-text -->
-        <div class="hero">
-          <span class="live-pill">
-            <span class="live-dot" id="live-status-dot"></span>
-            <span id="live-status-text">Instant UPI Payouts</span>
-          </span>
-          <h1>Post links on your socials.<br />Get paid on UPI.</h1>
+        <header class="hero">
+          <h1>Get paid via UPI to post links.</h1>
           <p class="hero-sub">
-            Pick an offer below, post the link on Instagram, X, YouTube or more, and paste your post link to earn.
+            Pick an ad, copy the post for your social network, and submit your live link to get paid.
           </p>
           <p class="adv-subtext">
-            Want people to promote your link?
+            Want people posting your link?
             <button type="button" class="inline-link" id="btn-hero-advertiser">
-              Advertise here →
+              Post an ad →
             </button>
           </p>
-        </div>
+        </header>
 
-        <!-- Compact 3-Step Strip -->
-        <div class="steps-strip" aria-label="How it works">
-          <div class="step-pill"><strong>1</strong> Copy link</div>
-          <div class="step-pill"><strong>2</strong> Post on social</div>
-          <div class="step-pill"><strong>3</strong> Get ₹ via UPI</div>
-        </div>
-
-        <!-- Compact UPI Status / Quick Setup Card -->
-        <div class="upi-card" id="upi-card">
-          <!-- Collapsed Ready Bar (shown once UPI is saved) -->
-          <div class="upi-bar hidden" id="upi-saved-bar">
-            <div class="upi-bar-info">
-              <span class="upi-check">✓</span>
-              <div>
-                <div class="upi-bar-title">Receiving payouts on UPI</div>
-                <div class="mono upi-bar-id" id="upi-bar-text">name@upi</div>
+        <!-- Compact UPI Strip (Expands on Demand — Never Hogs Mobile Above-the-Fold) -->
+        <section class="upi-strip" id="upi-card" aria-label="UPI payout settings">
+          <div class="upi-row" id="upi-summary-row">
+            <div class="upi-row-left">
+              <span class="dot" id="upi-strip-dot"></span>
+              <div class="upi-row-text">
+                <span class="upi-row-label" id="upi-strip-label">UPI ID for receiving money</span>
+                <strong class="mono upi-row-val" id="upi-bar-text">Not set yet</strong>
               </div>
             </div>
-            <button type="button" class="btn btn-sm btn-ghost" id="btn-edit-upi">Edit</button>
+            <button type="button" class="btn btn-sm btn-ghost" id="btn-edit-upi">Set UPI</button>
           </div>
 
-          <!-- Expanded UPI Setup Form -->
-          <div id="upi-form-wrap">
-            <div class="upi-card-head">
-              <div>
-                <h2>Your UPI for receiving money</h2>
-                <p class="muted">Save once — advertisers pay directly to this UPI ID.</p>
-              </div>
-              <button type="button" class="icon-btn hidden" id="btn-cancel-upi" aria-label="Close UPI editor">✕</button>
-            </div>
-
+          <div class="upi-editor hidden" id="upi-form-wrap">
             <form id="upi-form" class="form-stack-tight" novalidate>
               <div class="field-grid-2">
                 <div class="field">
-                  <label for="upi-full-name">Your Name</label>
+                  <label for="upi-full-name">Your name</label>
                   <input
                     id="upi-full-name"
                     name="full_name"
                     type="text"
                     required
-                    placeholder="e.g. Priya Sharma"
+                    placeholder="Priya Sharma"
                     autocomplete="name"
                   />
                 </div>
@@ -111,14 +89,14 @@
                     type="text"
                     required
                     class="mono"
-                    placeholder="yourname@okicici"
+                    placeholder="name@okicici"
                     autocomplete="off"
                     spellcheck="false"
                   />
                 </div>
               </div>
 
-              <div class="scroll-chips" id="upi-handle-chips" aria-label="Quick UPI handles">
+              <div class="scroll-chips" id="upi-handle-chips" aria-label="Common UPI handles">
                 <button type="button" class="chip" data-handle="@okicici">@okicici</button>
                 <button type="button" class="chip" data-handle="@okhdfcbank">@okhdfcbank</button>
                 <button type="button" class="chip" data-handle="@okaxis">@okaxis</button>
@@ -135,160 +113,158 @@
                   <option value="BHIM UPI">BHIM UPI</option>
                   <option value="Other">Other UPI</option>
                 </select>
-                <button type="submit" class="btn btn-primary" id="btn-save-upi">Save UPI</button>
+                <div class="btn-pair">
+                  <button type="button" class="btn btn-sm btn-ghost" id="btn-cancel-upi">Cancel</button>
+                  <button type="submit" class="btn btn-sm btn-primary" id="btn-save-upi">Save UPI</button>
+                </div>
               </div>
             </form>
           </div>
+        </section>
+
+        <!-- Clean Underline Tabs -->
+        <div class="line-tabs" role="tablist">
+          <button type="button" class="line-tab active" data-poster-tab="offers" id="ptab-offers">
+            Open ads <span class="tab-num mono" id="count-offers">0</span>
+          </button>
+          <button type="button" class="line-tab" data-poster-tab="earnings" id="ptab-earnings">
+            My posts <span class="tab-num mono text-money" id="pill-my-earned">₹0</span>
+          </button>
         </div>
 
-        <!-- Poster Sub-Navigation: Available Offers vs My Posts -->
-        <div class="seg-tabs" role="tablist">
-          <button type="button" class="seg-tab active" data-poster-tab="offers" id="ptab-offers">
-            Offers to Post <span class="count-pill" id="count-offers">0</span>
-          </button>
-          <button type="button" class="seg-tab" data-poster-tab="earnings" id="ptab-earnings">
-            My Earnings <span class="count-pill pill-green" id="pill-my-earned">₹0</span>
-          </button>
-        </div>
-
-        <!-- Tab A: Offers to Post -->
+        <!-- Tab A: Open Ads -->
         <div id="poster-panel-offers">
-          <!-- Horizontally scrollable social network filters -->
-          <div class="scroll-chips filter-chips" id="poster-network-filters" aria-label="Filter by social network"></div>
-
-          <!-- Advertiser Offer Cards -->
-          <div id="poster-campaigns-list" class="offer-list"></div>
+          <div class="scroll-chips filter-chips hidden" id="poster-network-filters" aria-label="Filter by network"></div>
+          <div id="poster-campaigns-list" class="feed-list"></div>
         </div>
 
         <!-- Tab B: My Submitted Posts & Earnings -->
         <div id="poster-panel-earnings" class="hidden">
-          <div class="earnings-summary">
-            <div class="earn-box">
-              <span>Paid to UPI</span>
-              <strong class="mono text-emerald" id="stat-paid">₹0</strong>
+          <div class="stat-strip">
+            <div class="stat-cell">
+              <span>Paid</span>
+              <strong class="mono text-money" id="stat-paid">₹0</strong>
             </div>
-            <div class="earn-box">
+            <div class="stat-cell">
               <span>Pending</span>
               <strong class="mono text-amber" id="stat-pending">₹0</strong>
             </div>
-            <div class="earn-box">
+            <div class="stat-cell">
               <span>Posts</span>
               <strong class="mono" id="stat-count">0</strong>
             </div>
           </div>
 
-          <div id="poster-submissions-list" class="offer-list"></div>
+          <div id="poster-submissions-list" class="feed-list"></div>
         </div>
       </section>
 
       <!-- ===================================================================
-           VIEW 2: ADVERTISERS (CLEAN & SIMPLE)
+           VIEW 2: ADVERTISERS
       ==================================================================== -->
       <section id="view-advertiser" class="view-section hidden">
-        <div class="adv-header">
-          <button type="button" class="back-btn" id="btn-back-to-poster">
-            ← Back to Earn (Posters)
+        <header class="adv-header">
+          <button type="button" class="back-link" id="btn-back-to-poster">
+            ← Back to open ads
           </button>
-          <h1>Advertise Your Link</h1>
+          <h1>Advertise a link</h1>
           <p class="hero-sub">
-            Set the link you want promoted, choose your preferred social networks, set pay per post for each network, and fund your total budget.
+            Pick your social networks, set the payout per post for each network, and set your total budget.
           </p>
+        </header>
+
+        <div class="line-tabs" role="tablist">
+          <button type="button" class="line-tab active" data-adv-tab="create" id="atab-create">
+            New ad
+          </button>
+          <button type="button" class="line-tab" data-adv-tab="payouts" id="atab-payouts">
+            Payouts <span class="tab-num mono text-amber" id="count-adv-pending">0</span>
+          </button>
+          <button type="button" class="line-tab" data-adv-tab="campaigns" id="atab-campaigns">
+            Your ads <span class="tab-num mono" id="count-adv-campaigns">0</span>
+          </button>
         </div>
 
-        <div class="seg-tabs" role="tablist">
-          <button type="button" class="seg-tab active" data-adv-tab="create" id="atab-create">
-            Create Ad
-          </button>
-          <button type="button" class="seg-tab" data-adv-tab="payouts" id="atab-payouts">
-            Review &amp; Pay <span class="count-pill pill-amber" id="count-adv-pending">0</span>
-          </button>
-          <button type="button" class="seg-tab" data-adv-tab="campaigns" id="atab-campaigns">
-            My Ads <span class="count-pill" id="count-adv-campaigns">0</span>
-          </button>
-        </div>
-
-        <!-- Advertiser Tab 1: Create / Edit Ad Form -->
-        <div id="adv-panel-create" class="card">
+        <!-- Advertiser Tab 1: Create / Edit Ad -->
+        <div id="adv-panel-create" class="panel-box">
           <div class="edit-banner hidden" id="adv-edit-banner">
             <div>
-              <strong>Editing Ad</strong>
+              <strong>Editing ad</strong>
               <span class="muted" id="adv-edit-label"></span>
             </div>
             <button type="button" class="btn btn-sm btn-ghost" id="btn-cancel-edit">Cancel</button>
           </div>
+
           <form id="advertiser-form" class="form-stack" novalidate>
             <div class="field-grid-2">
               <div class="field">
-                <label for="adv-name">Brand / Your Name</label>
+                <label for="adv-name">Brand or name</label>
                 <input
                   id="adv-name"
                   name="advertiser_name"
                   type="text"
                   required
-                  placeholder="e.g. Kova Brew Co."
+                  placeholder="Kova Brew"
                 />
               </div>
               <div class="field">
-                <label for="adv-title">Ad Title</label>
+                <label for="adv-title">Short title</label>
                 <input
                   id="adv-title"
                   name="title"
                   type="text"
                   required
-                  placeholder="e.g. Summer Launch Offer"
+                  placeholder="Cold brew launch offer"
                 />
               </div>
             </div>
 
             <div class="field">
-              <label for="adv-url">Link You Want to Advertise</label>
+              <label for="adv-url">Link to advertise</label>
               <input
                 id="adv-url"
                 name="target_url"
                 type="url"
                 required
-                placeholder="https://yourwebsite.com/offer"
+                placeholder="https://yoursite.com"
               />
             </div>
 
             <div class="field">
-              <label for="adv-brief">Short Instructions <span class="opt">(optional)</span></label>
+              <label for="adv-brief">Notes for posters <span class="opt">(optional)</span></label>
               <textarea
                 id="adv-brief"
                 name="brief"
                 rows="2"
-                placeholder="Hashtags, offer details, or keep post public for 48h..."
+                placeholder="Any rule like keeping the post public for 48h or a required hashtag."
               ></textarea>
             </div>
 
             <div class="field">
-              <label for="adv-gen-prompt">AI Post Generation Prompt <span class="opt">(optional)</span></label>
+              <label for="adv-gen-prompt">Post writing prompt <span class="opt">(optional)</span></label>
               <textarea
                 id="adv-gen-prompt"
                 name="generation_prompt"
                 rows="2"
-                placeholder="e.g. Mention it's free to try, works right in the browser, and is great for weekend runs. Mention #BrandName if needed."
+                placeholder="What should posters mention? e.g. free to try in browser, finds local hills for weekend runs."
               ></textarea>
-              <span class="field-hint">Guides the automatic human-style post generated whenever a poster picks a social network.</span>
+              <span class="field-hint">Used to draft a different natural post automatically when a poster picks a network.</span>
             </div>
 
-            <!-- Preferred Social Networks + Pay Per Post -->
             <div class="field">
               <div class="label-between">
-                <label>Preferred Networks &amp; Pay Per Post (₹)</label>
+                <label>Social networks &amp; pay per post (₹)</label>
                 <div class="mini-actions">
                   <button type="button" class="inline-link" id="btn-nets-popular">Popular</button>
                   <button type="button" class="inline-link" id="btn-nets-clear">Clear</button>
                 </div>
               </div>
-              <p class="field-hint">Tap networks you want, and set how much you pay for each post.</p>
               <div class="adv-net-list" id="adv-network-list"></div>
             </div>
 
-            <!-- Total Budget -->
             <div class="field">
               <div class="label-between">
-                <label for="adv-budget">Total Budget (₹)</label>
+                <label for="adv-budget">Total budget (₹)</label>
                 <div class="chip-inline">
                   <button type="button" class="chip" data-budget="2000">₹2k</button>
                   <button type="button" class="chip" data-budget="5000">₹5k</button>
@@ -309,17 +285,17 @@
                   placeholder="5000"
                 />
               </div>
-              <div class="budget-line" id="adv-budget-line">Select networks to see estimated posts.</div>
+              <div class="budget-line" id="adv-budget-line">Select networks above to see estimated posts.</div>
               <div class="budget-err hidden" id="adv-budget-err"></div>
             </div>
 
             <button type="submit" class="btn btn-dark btn-lg btn-block" id="btn-create-campaign">
-              Publish Ad
+              Publish ad
             </button>
           </form>
         </div>
 
-        <!-- Advertiser Tab 2: Review Submitted Posts & Pay via UPI -->
+        <!-- Advertiser Tab 2: Submissions & UPI Payouts -->
         <div id="adv-panel-payouts" class="hidden">
           <div class="scroll-chips filter-chips" id="adv-sub-filters">
             <button type="button" class="chip active" data-status="all">All</button>
@@ -328,27 +304,26 @@
             <button type="button" class="chip" data-status="paid">Paid</button>
             <button type="button" class="chip" data-status="rejected">Rejected</button>
           </div>
-          <div id="adv-submissions-list" class="offer-list"></div>
+          <div id="adv-submissions-list" class="feed-list"></div>
         </div>
 
-        <!-- Advertiser Tab 3: My Active Campaigns -->
+        <!-- Advertiser Tab 3: Your Ads -->
         <div id="adv-panel-campaigns" class="hidden">
-          <div id="adv-campaigns-list" class="offer-list"></div>
+          <div id="adv-campaigns-list" class="feed-list"></div>
         </div>
       </section>
     </main>
 
-    <!-- Quiet Minimal Footer -->
     <footer class="footer">
       <div class="footer-inner">
-        <span>PostPay <span class="mono" id="footer-version">v1.0.6</span> · Paid social posting via UPI</span>
-        <button type="button" class="footer-link" id="btn-footer-adv">For Advertisers</button>
+        <span>PostPay <span class="mono" id="footer-version">v1.0.6</span></span>
+        <button type="button" class="footer-link" id="btn-footer-adv">Advertise →</button>
       </div>
     </footer>
   </div>
 
   <!-- =======================================================================
-       MOBILE-FRIENDLY BOTTOM SHEET: SUBMIT POSTED LINK
+       BOTTOM SHEET: POST & SUBMIT LINK
   ======================================================================== -->
   <div class="sheet-backdrop hidden" id="submit-sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
     <div class="sheet">
@@ -356,110 +331,100 @@
       <div class="sheet-header">
         <div>
           <span class="sheet-brand" id="sheet-brand">Advertiser</span>
-          <h2 id="sheet-title">Submit your post link</h2>
+          <h2 id="sheet-title">Submit your post</h2>
         </div>
-        <button type="button" class="icon-btn" id="btn-close-sheet" aria-label="Close">✕</button>
+        <button type="button" class="icon-btn" id="btn-close-sheet" aria-label="Close">×</button>
       </div>
 
       <form id="poster-submit-form" class="sheet-body" novalidate>
-        <!-- Step 1: Pick Which Social Network You Are Posting On -->
+        <!-- Step 1: Choose Network -->
         <div class="field">
-          <label>1. Choose your social network</label>
+          <label>1. Pick network</label>
           <div class="sheet-net-grid" id="sheet-networks"></div>
         </div>
 
-        <!-- Step 2: Copy Link OR Generate a Unique AI Post -->
-        <div class="copy-box">
-          <div class="copy-box-text">
-            <span class="tiny-label">2. Link to include in your post</span>
-            <a href="#" target="_blank" rel="noopener noreferrer" class="mono copy-box-url" id="sheet-target-url"></a>
-            <p class="sheet-brief hidden" id="sheet-brief"></p>
-          </div>
-          <button type="button" class="btn btn-sm btn-outline" id="btn-sheet-copy">Copy Link</button>
-        </div>
-
-        <div class="ai-box" id="ai-gen-box">
-          <div class="ai-head">
-            <span class="tiny-label text-emerald" id="ai-box-label">✨ Pick a network above for your post</span>
-            <span class="flavor-pill hidden" id="ai-flavor-pill"></span>
+        <!-- Step 2: Ready-to-Paste Post + Target Link -->
+        <div class="draft-panel" id="ai-gen-box">
+          <div class="draft-head">
+            <span class="draft-label" id="ai-box-label">2. Post text</span>
+            <button type="button" class="inline-link" id="btn-sheet-copy">Copy link only</button>
           </div>
 
-          <div class="ai-placeholder hidden" id="ai-placeholder">
-            Tap any social network above to load a ready-to-paste post for that platform.
+          <a href="#" target="_blank" rel="noopener noreferrer" class="mono sheet-url-line" id="sheet-target-url"></a>
+          <p class="sheet-brief hidden" id="sheet-brief"></p>
+
+          <div class="draft-placeholder hidden" id="ai-placeholder">
+            Pick a network above to get a ready-to-paste post.
           </div>
 
-          <div class="ai-loading hidden" id="ai-loading">
+          <div class="draft-loading hidden" id="ai-loading">
             <span class="spinner" aria-hidden="true"></span>
-            <span id="ai-loading-text">Writing a unique post for you...</span>
+            <span id="ai-loading-text">Drafting post...</span>
           </div>
 
-          <div class="ai-draft-wrap hidden" id="ai-draft-wrap">
+          <div class="draft-ready hidden" id="ai-draft-wrap">
             <textarea
               id="ai-draft-text"
-              class="ai-draft-area"
+              class="draft-textarea"
               rows="4"
-              aria-label="Generated social media post"
+              aria-label="Draft social media post"
             ></textarea>
-            <div class="ai-footer-row">
-              <button type="button" class="btn btn-sm btn-primary btn-block" id="btn-copy-ai-post">
-                Copy Post
-              </button>
-            </div>
-            <span class="field-hint hidden" id="ai-used-hint">✓ Copied — next time you pick this network, you'll get a fresh post.</span>
+            <button type="button" class="btn btn-sm btn-dark btn-block" id="btn-copy-ai-post">
+              Copy post
+            </button>
+            <span class="field-hint hidden" id="ai-used-hint">Copied. Picking this network again later will draft a new one.</span>
           </div>
         </div>
 
-        <!-- Step 3: Paste Your Posted Link -->
+        <!-- Step 3: Paste Posted Link -->
         <div class="field">
-          <label for="poster-post-url">3. Paste your posted link</label>
+          <label for="poster-post-url">3. Paste your live post link</label>
           <input
             id="poster-post-url"
             name="post_url"
             type="url"
             required
-            placeholder="https://www.instagram.com/reel/..."
+            placeholder="https://..."
           />
-          <span class="field-hint" id="poster-url-hint">Make sure the post is public so the advertiser can verify it.</span>
+          <span class="field-hint" id="poster-url-hint">Post must be public so the advertiser can verify it.</span>
         </div>
 
-        <!-- Inline UPI Setup (shown automatically ONLY if user hasn't saved UPI yet!) -->
+        <!-- Inline UPI (only if not already saved) -->
         <div class="inline-upi-box hidden" id="sheet-inline-upi">
-          <div class="tiny-label text-amber">Where should we send your money?</div>
+          <label>UPI for payout</label>
           <div class="field-grid-2">
             <input
               id="sheet-upi-name"
               type="text"
-              placeholder="Your Name"
+              placeholder="Your name"
               autocomplete="name"
             />
             <input
               id="sheet-upi-id"
               type="text"
               class="mono"
-              placeholder="yourname@upi"
+              placeholder="name@upi"
               autocomplete="off"
               spellcheck="false"
             />
           </div>
         </div>
 
-        <!-- Active UPI Destination Pill (shown when UPI is already saved) -->
+        <!-- Saved UPI One-Liner -->
         <div class="upi-dest-row hidden" id="sheet-upi-ready">
-          <span>Payout to <strong class="mono" id="sheet-upi-value"></strong></span>
+          <span>Paid to <strong class="mono" id="sheet-upi-value"></strong></span>
           <button type="button" class="inline-link" id="btn-sheet-change-upi">Change</button>
         </div>
 
         <button type="submit" class="btn btn-primary btn-lg btn-block" id="btn-submit-post">
-          Submit &amp; Earn
+          Submit link
         </button>
       </form>
     </div>
   </div>
 
-  <!-- Toast Stack -->
   <div class="toast-stack" id="toast-stack" aria-live="polite"></div>
 
-  <!-- Local Supabase JS SDK (bundled on server.js and GitHub Pages, with CDN fallback) -->
   <script src="./vendor/supabase.js" onerror="var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js';document.head.appendChild(s);"></script>
   <script type="module" src="./app.js?v=2"></script>
 </body>
