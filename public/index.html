@@ -54,319 +54,344 @@
       </section>
 
       <!-- =================================================================
-           TAB 2: WALLET (EARNINGS + MY POSTS + REFER 0.5%)
+           TAB 2: WALLET (EARNINGS + MY POSTS + REFER 0.5%) — LOGIN REQUIRED
       ================================================================== -->
       <section id="tab-wallet" class="app-screen screen-scroll hidden">
-        <header class="screen-header">
-          <h1>Wallet</h1>
-          <button type="button" class="pill-btn" id="btn-wallet-upi">
-            <span class="dot" id="wallet-upi-dot"></span>
-            <span id="wallet-upi-label">Add UPI</span>
-          </button>
-        </header>
-
-        <div class="wallet-hero">
-          <span class="wallet-hero-label">Total paid on UPI</span>
-          <div class="wallet-hero-amount mono" id="stat-paid">₹0</div>
-          <div class="wallet-hero-sub">
-            <span>Pending <strong class="mono text-amber" id="stat-pending">₹0</strong></span>
-            <span aria-hidden="true">·</span>
-            <span><strong class="mono" id="stat-count">0</strong> posts</span>
-          </div>
+        <div id="wallet-login-gate" class="auth-gate">
+          <div class="auth-gate-badge mono">₹</div>
+          <h2>Your UPI wallet</h2>
+          <p class="flow-sub">Log in to track your posts, UPI payouts, and 0.5% referral earnings.</p>
+          <button type="button" class="btn-primary-xl" id="btn-wallet-gate-login">Log in / Sign up →</button>
         </div>
 
-        <div class="seg-tabs" role="tablist" data-tab-bar="wallet">
-          <span class="seg-tabs-indicator" aria-hidden="true"></span>
-          <button type="button" class="seg-tab active" data-wallet-tab="posts" id="wtab-posts" role="tab" aria-selected="true">
-            My posts
-          </button>
-          <button type="button" class="seg-tab" data-wallet-tab="refer" id="wtab-refer" role="tab" aria-selected="false">
-            Refer · <span class="mono text-money" id="pill-ref-earned">0.5%</span>
-          </button>
-        </div>
+        <div id="wallet-authed-content" class="stack-list hidden">
+          <header class="screen-header">
+            <h1>Wallet</h1>
+            <button type="button" class="pill-btn" id="btn-wallet-upi">
+              <span class="dot" id="wallet-upi-dot"></span>
+              <span id="wallet-upi-label">Add UPI</span>
+            </button>
+          </header>
 
-        <!-- Wallet Sub-panel A: My Submitted Posts -->
-        <div id="wallet-panel-posts" class="stack-list">
-          <div id="poster-submissions-list" class="stack-list"></div>
-        </div>
-
-        <!-- Wallet Sub-panel B: Refer & Earn (0.5%) -->
-        <div id="wallet-panel-refer" class="stack-list hidden">
-          <div class="stat-strip">
-            <div class="stat-cell">
-              <span>Earned</span>
-              <strong class="mono text-money" id="ref-stat-earned">₹0</strong>
-            </div>
-            <div class="stat-cell">
-              <span>Pending</span>
-              <strong class="mono text-amber" id="ref-stat-pending">₹0</strong>
-            </div>
-            <div class="stat-cell">
-              <span>Invited</span>
-              <strong class="mono" id="ref-stat-invited">0</strong>
+          <div class="wallet-hero">
+            <span class="wallet-hero-label">Total paid on UPI</span>
+            <div class="wallet-hero-amount mono" id="stat-paid">₹0</div>
+            <div class="wallet-hero-sub">
+              <span>Pending <strong class="mono text-amber" id="stat-pending">₹0</strong></span>
+              <span aria-hidden="true">·</span>
+              <span><strong class="mono" id="stat-count">0</strong> posts</span>
             </div>
           </div>
 
-          <article class="surface-card" id="ref-share-card">
-            <div class="card-kicker">0.5% lifetime bonus</div>
-            <h3 class="card-title">Invite friends, earn on every post</h3>
-            <p class="card-copy">
-              Friends unlock <strong>PostPay Premium</strong> free. You earn <strong>0.5%</strong> every time they get paid.
-            </p>
+          <div class="seg-tabs" role="tablist" data-tab-bar="wallet">
+            <span class="seg-tabs-indicator" aria-hidden="true"></span>
+            <button type="button" class="seg-tab active" data-wallet-tab="posts" id="wtab-posts" role="tab" aria-selected="true">
+              My posts
+            </button>
+            <button type="button" class="seg-tab" data-wallet-tab="refer" id="wtab-refer" role="tab" aria-selected="false">
+              Refer · <span class="mono text-money" id="pill-ref-earned">0.5%</span>
+            </button>
+          </div>
 
-            <div id="ref-link-ready" class="hidden">
-              <div class="ref-code-pill">
-                <span class="mono" id="ref-invite-url"></span>
+          <!-- Wallet Sub-panel A: My Submitted Posts -->
+          <div id="wallet-panel-posts" class="stack-list">
+            <div id="poster-submissions-list" class="stack-list"></div>
+          </div>
+
+          <!-- Wallet Sub-panel B: Refer & Earn (0.5%) -->
+          <div id="wallet-panel-refer" class="stack-list hidden">
+            <div class="stat-strip">
+              <div class="stat-cell">
+                <span>Earned</span>
+                <strong class="mono text-money" id="ref-stat-earned">₹0</strong>
               </div>
-              <button type="button" class="btn-primary-xl" id="btn-share-ref-link">
-                Share invite link
-              </button>
-              <div class="quiet-links-row">
-                <button type="button" class="quiet-link" id="btn-copy-ref-link">Copy link</button>
-                <span aria-hidden="true">·</span>
-                <button type="button" class="quiet-link" id="btn-copy-ref-code">
-                  Code <span class="mono" id="ref-code-val"></span>
+              <div class="stat-cell">
+                <span>Pending</span>
+                <strong class="mono text-amber" id="ref-stat-pending">₹0</strong>
+              </div>
+              <div class="stat-cell">
+                <span>Invited</span>
+                <strong class="mono" id="ref-stat-invited">0</strong>
+              </div>
+            </div>
+
+            <article class="surface-card" id="ref-share-card">
+              <div class="card-kicker">0.5% lifetime bonus</div>
+              <h3 class="card-title">Invite friends, earn on every post</h3>
+              <p class="card-copy">
+                Friends unlock <strong>PostPay Premium</strong> free. You earn <strong>0.5%</strong> every time they get paid.
+              </p>
+
+              <div id="ref-link-ready" class="hidden">
+                <div class="ref-code-pill">
+                  <span class="mono" id="ref-invite-url"></span>
+                </div>
+                <button type="button" class="btn-primary-xl" id="btn-share-ref-link">
+                  Share invite link
                 </button>
+                <div class="quiet-links-row">
+                  <button type="button" class="quiet-link" id="btn-copy-ref-link">Copy link</button>
+                  <span aria-hidden="true">·</span>
+                  <button type="button" class="quiet-link" id="btn-copy-ref-code">
+                    Code <span class="mono" id="ref-code-val"></span>
+                  </button>
+                </div>
               </div>
+
+              <div id="ref-link-needs-upi" class="stack-tight">
+                <p class="card-hint" id="ref-setup-text">Save your UPI ID to unlock your invite link.</p>
+                <button type="button" class="btn-primary-xl" id="btn-ref-set-upi">Add UPI ID</button>
+              </div>
+            </article>
+
+            <article class="surface-card" id="ref-premium-card">
+              <div id="ref-premium-active" class="hidden">
+                <div class="card-kicker">Account tier</div>
+                <h3 class="card-title">PostPay Premium <span class="premium-pill">Active</span></h3>
+                <p class="card-copy" id="ref-premium-perks">
+                  Priority payout badge &amp; unlimited fresh post drafts unlocked.
+                </p>
+              </div>
+
+              <div id="ref-claim-wrap">
+                <div class="card-kicker">Have an invite code?</div>
+                <p class="card-copy">Enter a friend's code to unlock Premium free.</p>
+                <form id="claim-ref-form" class="stack-tight" novalidate>
+                  <input
+                    id="claim-ref-input"
+                    type="text"
+                    class="input-big mono"
+                    maxlength="16"
+                    placeholder="PP-XXXXXX"
+                    autocomplete="off"
+                    spellcheck="false"
+                  />
+                  <button type="submit" class="btn-primary-xl" id="btn-claim-ref">Unlock Premium</button>
+                </form>
+              </div>
+            </article>
+
+            <div id="ref-earnings-list" class="stack-list"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- =================================================================
+           TAB 3: ADVERTISE (OWNER-ONLY DASHBOARD — LOGIN REQUIRED)
+      ================================================================== -->
+      <section id="tab-advertise" class="app-screen screen-scroll hidden">
+        <div id="adv-login-gate" class="auth-gate">
+          <div class="auth-gate-badge" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="28" height="28"><path fill="currentColor" d="M12 2a5 5 0 0 0-5 5v3H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2h-1V7a5 5 0 0 0-5-5Zm-3 8V7a3 3 0 1 1 6 0v3H9Z"/></svg>
+          </div>
+          <h2>Advertiser panel</h2>
+          <p class="flow-sub">Log in to launch ads, manage only your campaigns, and pay posters on UPI.</p>
+          <button type="button" class="btn-primary-xl" id="btn-adv-gate-login">Log in / Sign up →</button>
+        </div>
+
+        <div id="adv-authed-content" class="stack-list hidden">
+          <header class="screen-header">
+            <h1>Advertise</h1>
+            <button type="button" class="pill-btn" id="btn-adv-to-feed">← Jobs</button>
+          </header>
+
+          <div class="seg-tabs" role="tablist" data-tab-bar="advertiser">
+            <span class="seg-tabs-indicator" aria-hidden="true"></span>
+            <button type="button" class="seg-tab active" data-adv-tab="create" id="atab-create" role="tab" aria-selected="true">
+              New ad
+            </button>
+            <button type="button" class="seg-tab" data-adv-tab="payouts" id="atab-payouts" role="tab" aria-selected="false">
+              Payouts <span class="mono text-amber" id="count-adv-pending">0</span>
+            </button>
+            <button type="button" class="seg-tab" data-adv-tab="campaigns" id="atab-campaigns" role="tab" aria-selected="false">
+              Your ads <span class="mono" id="count-adv-campaigns">0</span>
+            </button>
+          </div>
+
+          <!-- Advertiser Panel 1: Create / Edit Ad -->
+          <div id="adv-panel-create" class="surface-card">
+            <div class="edit-banner hidden" id="adv-edit-banner">
+              <div>
+                <strong>Editing ad</strong>
+                <span class="card-hint" id="adv-edit-label"></span>
+              </div>
+              <button type="button" class="quiet-link" id="btn-cancel-edit">Cancel</button>
             </div>
 
-            <div id="ref-link-needs-upi" class="stack-tight">
-              <p class="card-hint" id="ref-setup-text">Sign up &amp; save your UPI ID to unlock your invite link.</p>
-              <button type="button" class="btn-primary-xl" id="btn-ref-set-upi">Sign up</button>
+            <form id="advertiser-form" class="form-stack" novalidate>
+              <div class="field">
+                <label for="adv-name">Brand or name</label>
+                <input id="adv-name" name="advertiser_name" type="text" class="input-big" required placeholder="Your brand or website" />
+              </div>
+
+              <div class="field">
+                <label for="adv-title">Short title</label>
+                <input id="adv-title" name="title" type="text" class="input-big" required placeholder="What should people post about?" />
+              </div>
+
+              <div class="field">
+                <label for="adv-url">Link to advertise</label>
+                <input id="adv-url" name="target_url" type="url" class="input-big" required placeholder="https://yoursite.com" />
+              </div>
+
+              <div class="field">
+                <label for="adv-brief">Notes for posters <span class="opt">(optional)</span></label>
+                <textarea id="adv-brief" name="brief" class="input-big" rows="2" placeholder="Keep post public for 48h or add a hashtag."></textarea>
+              </div>
+
+              <div class="field">
+                <label for="adv-gen-prompt">Plain facts to mention <span class="opt">(optional)</span></label>
+                <textarea
+                  id="adv-gen-prompt"
+                  name="generation_prompt"
+                  class="input-big"
+                  rows="2"
+                  placeholder="Plain facts only — e.g. free in browser, no signup needed."
+                ></textarea>
+                <span class="card-hint">Drafts sound like real people sharing a link, not ad copy.</span>
+              </div>
+
+              <div class="field">
+                <div class="label-between">
+                  <label>Apps &amp; pay per post (₹)</label>
+                  <div class="mini-actions">
+                    <button type="button" class="quiet-link" id="btn-nets-popular">Popular</button>
+                    <button type="button" class="quiet-link" id="btn-nets-clear">Clear</button>
+                  </div>
+                </div>
+                <div class="adv-net-list" id="adv-network-list"></div>
+              </div>
+
+              <div class="field">
+                <div class="label-between">
+                  <label for="adv-budget">Total budget (₹)</label>
+                  <div class="chip-inline">
+                    <button type="button" class="chip" data-budget="2000">₹2k</button>
+                    <button type="button" class="chip" data-budget="5000">₹5k</button>
+                    <button type="button" class="chip" data-budget="10000">₹10k</button>
+                  </div>
+                </div>
+                <div class="rupee-input">
+                  <span class="mono">₹</span>
+                  <input id="adv-budget" name="total_budget" type="number" min="10" step="1" required value="5000" class="mono" placeholder="5000" />
+                </div>
+                <div class="card-hint" id="adv-budget-line">Select apps above to see estimated posts.</div>
+                <div class="budget-err hidden" id="adv-budget-err"></div>
+              </div>
+
+              <button type="submit" class="btn-primary-xl" id="btn-create-campaign">
+                Publish ad
+              </button>
+            </form>
+          </div>
+
+          <!-- Advertiser Panel 2: Payouts -->
+          <div id="adv-panel-payouts" class="stack-list hidden">
+            <div class="scroll-chips" id="adv-sub-filters">
+              <button type="button" class="chip active" data-status="all">All</button>
+              <button type="button" class="chip" data-status="pending">Pending</button>
+              <button type="button" class="chip" data-status="approved">Approved</button>
+              <button type="button" class="chip" data-status="paid">Paid</button>
+              <button type="button" class="chip" data-status="rejected">Rejected</button>
+            </div>
+            <div id="adv-submissions-list" class="stack-list"></div>
+          </div>
+
+          <!-- Advertiser Panel 3: Your Ads -->
+          <div id="adv-panel-campaigns" class="stack-list hidden">
+            <div id="adv-campaigns-list" class="stack-list"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- =================================================================
+           TAB 4: ME (UPI SETTINGS & ACCOUNT) — LOGIN REQUIRED FOR UPI
+      ================================================================== -->
+      <section id="tab-me" class="app-screen screen-scroll hidden">
+        <div id="me-guest-box" class="auth-gate">
+          <div class="auth-gate-badge" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="28" height="28"><path fill="currentColor" d="M12 12a4.5 4.5 0 1 0-4.5-4.5A4.5 4.5 0 0 0 12 12Zm0 2.25c-4.14 0-7.5 2.02-7.5 4.5V20h15v-1.25c0-2.48-3.36-4.5-7.5-4.5Z"/></svg>
+          </div>
+          <h2>Sign in to PostPay</h2>
+          <p class="flow-sub">Create a free account to post jobs, save your UPI ID, or advertise.</p>
+          <button type="button" class="btn-primary-xl" id="btn-me-auth">Log in / Sign up →</button>
+          <span class="card-hint mono" id="me-version-guest">v1.0.6</span>
+        </div>
+
+        <div id="me-authed-content" class="stack-list hidden">
+          <header class="screen-header">
+            <h1>Profile</h1>
+            <span class="card-hint mono" id="me-version">v1.0.6</span>
+          </header>
+
+          <!-- Account Status Card -->
+          <article class="surface-card" id="me-account-card">
+            <div id="me-signed-box" class="stack-tight">
+              <div class="row-between">
+                <div>
+                  <div class="card-kicker">Signed in</div>
+                  <strong class="mono" id="me-email"></strong>
+                </div>
+                <span class="premium-pill hidden" id="me-premium-pill">Premium</span>
+              </div>
+              <div class="row-between hidden" id="me-ref-row">
+                <span class="card-hint">Invite code: <strong class="mono" id="me-ref-code"></strong></span>
+                <button type="button" class="quiet-link" id="btn-me-copy-ref">Copy</button>
+              </div>
+              <button type="button" class="btn-danger-outline" id="btn-me-logout">Log out</button>
             </div>
           </article>
 
-          <article class="surface-card" id="ref-premium-card">
-            <div id="ref-premium-active" class="hidden">
-              <div class="card-kicker">Account tier</div>
-              <h3 class="card-title">PostPay Premium <span class="premium-pill">Active</span></h3>
-              <p class="card-copy" id="ref-premium-perks">
-                Priority payout badge &amp; unlimited fresh post drafts unlocked.
-              </p>
-            </div>
+          <!-- UPI Payout Card -->
+          <article class="surface-card" id="upi-card">
+            <div class="card-kicker">UPI payouts</div>
+            <h3 class="card-title" id="upi-card-heading">Where we send your ₹</h3>
+            <p class="card-hint" id="upi-bar-text">Not set yet</p>
 
-            <div id="ref-claim-wrap">
-              <div class="card-kicker">Have an invite code?</div>
-              <p class="card-copy">Enter a friend's code to unlock Premium free.</p>
-              <form id="claim-ref-form" class="stack-tight" novalidate>
+            <form id="upi-form" class="form-stack" style="margin-top: 14px" novalidate>
+              <div class="field">
+                <label for="upi-full-name">Your name</label>
+                <input id="upi-full-name" name="full_name" type="text" class="input-big" required placeholder="Your full name" autocomplete="name" />
+              </div>
+
+              <div class="field">
+                <label for="upi-id">UPI ID</label>
                 <input
-                  id="claim-ref-input"
+                  id="upi-id"
+                  name="upi_id"
                   type="text"
                   class="input-big mono"
-                  maxlength="16"
-                  placeholder="PP-XXXXXX"
+                  required
+                  placeholder="yourname@okicici"
                   autocomplete="off"
                   spellcheck="false"
                 />
-                <button type="submit" class="btn-primary-xl" id="btn-claim-ref">Unlock Premium</button>
-              </form>
-            </div>
+              </div>
+
+              <div class="scroll-chips" id="upi-handle-chips" aria-label="Quick UPI handles">
+                <button type="button" class="chip" data-handle="@okicici">@okicici</button>
+                <button type="button" class="chip" data-handle="@ybl">@ybl</button>
+                <button type="button" class="chip" data-handle="@paytm">@paytm</button>
+                <button type="button" class="chip" data-handle="@okhdfcbank">@okhdfcbank</button>
+                <button type="button" class="chip" data-handle="@okaxis">@okaxis</button>
+                <button type="button" class="chip" data-handle="@ibl">@ibl</button>
+              </div>
+
+              <div class="field">
+                <label for="upi-app">UPI app</label>
+                <select id="upi-app" name="upi_app" class="input-big" aria-label="UPI App">
+                  <option value="Google Pay">Google Pay</option>
+                  <option value="PhonePe">PhonePe</option>
+                  <option value="Paytm">Paytm</option>
+                  <option value="BHIM UPI">BHIM UPI</option>
+                  <option value="Other">Other UPI</option>
+                </select>
+              </div>
+
+              <button type="submit" class="btn-primary-xl" id="btn-save-upi">Save UPI</button>
+            </form>
           </article>
-
-          <div id="ref-earnings-list" class="stack-list"></div>
         </div>
-      </section>
-
-      <!-- =================================================================
-           TAB 3: ADVERTISE (CREATE AD · PAYOUTS · YOUR ADS)
-      ================================================================== -->
-      <section id="tab-advertise" class="app-screen screen-scroll hidden">
-        <header class="screen-header">
-          <h1>Advertise</h1>
-          <button type="button" class="pill-btn" id="btn-adv-to-feed">← Jobs</button>
-        </header>
-
-        <div class="seg-tabs" role="tablist" data-tab-bar="advertiser">
-          <span class="seg-tabs-indicator" aria-hidden="true"></span>
-          <button type="button" class="seg-tab active" data-adv-tab="create" id="atab-create" role="tab" aria-selected="true">
-            New ad
-          </button>
-          <button type="button" class="seg-tab" data-adv-tab="payouts" id="atab-payouts" role="tab" aria-selected="false">
-            Payouts <span class="mono text-amber" id="count-adv-pending">0</span>
-          </button>
-          <button type="button" class="seg-tab" data-adv-tab="campaigns" id="atab-campaigns" role="tab" aria-selected="false">
-            Your ads <span class="mono" id="count-adv-campaigns">0</span>
-          </button>
-        </div>
-
-        <!-- Advertiser Panel 1: Create / Edit Ad -->
-        <div id="adv-panel-create" class="surface-card">
-          <div class="edit-banner hidden" id="adv-edit-banner">
-            <div>
-              <strong>Editing ad</strong>
-              <span class="card-hint" id="adv-edit-label"></span>
-            </div>
-            <button type="button" class="quiet-link" id="btn-cancel-edit">Cancel</button>
-          </div>
-
-          <form id="advertiser-form" class="form-stack" novalidate>
-            <div class="field">
-              <label for="adv-name">Brand or name</label>
-              <input id="adv-name" name="advertiser_name" type="text" class="input-big" required placeholder="Kova Brew" />
-            </div>
-
-            <div class="field">
-              <label for="adv-title">Short title</label>
-              <input id="adv-title" name="title" type="text" class="input-big" required placeholder="Cold brew launch offer" />
-            </div>
-
-            <div class="field">
-              <label for="adv-url">Link to advertise</label>
-              <input id="adv-url" name="target_url" type="url" class="input-big" required placeholder="https://yoursite.com" />
-            </div>
-
-            <div class="field">
-              <label for="adv-brief">Notes for posters <span class="opt">(optional)</span></label>
-              <textarea id="adv-brief" name="brief" class="input-big" rows="2" placeholder="Keep post public for 48h or add a hashtag."></textarea>
-            </div>
-
-            <div class="field">
-              <label for="adv-gen-prompt">Plain facts to mention <span class="opt">(optional)</span></label>
-              <textarea
-                id="adv-gen-prompt"
-                name="generation_prompt"
-                class="input-big"
-                rows="2"
-                placeholder="e.g. free in browser, no signup, shows the highest peak near you."
-              ></textarea>
-              <span class="card-hint">Drafts sound like real people sharing a link, not ad copy.</span>
-            </div>
-
-            <div class="field">
-              <div class="label-between">
-                <label>Apps &amp; pay per post (₹)</label>
-                <div class="mini-actions">
-                  <button type="button" class="quiet-link" id="btn-nets-popular">Popular</button>
-                  <button type="button" class="quiet-link" id="btn-nets-clear">Clear</button>
-                </div>
-              </div>
-              <div class="adv-net-list" id="adv-network-list"></div>
-            </div>
-
-            <div class="field">
-              <div class="label-between">
-                <label for="adv-budget">Total budget (₹)</label>
-                <div class="chip-inline">
-                  <button type="button" class="chip" data-budget="2000">₹2k</button>
-                  <button type="button" class="chip" data-budget="5000">₹5k</button>
-                  <button type="button" class="chip" data-budget="10000">₹10k</button>
-                </div>
-              </div>
-              <div class="rupee-input">
-                <span class="mono">₹</span>
-                <input id="adv-budget" name="total_budget" type="number" min="10" step="1" required value="5000" class="mono" placeholder="5000" />
-              </div>
-              <div class="card-hint" id="adv-budget-line">Select apps above to see estimated posts.</div>
-              <div class="budget-err hidden" id="adv-budget-err"></div>
-            </div>
-
-            <button type="submit" class="btn-primary-xl" id="btn-create-campaign">
-              Publish ad
-            </button>
-          </form>
-        </div>
-
-        <!-- Advertiser Panel 2: Payouts -->
-        <div id="adv-panel-payouts" class="stack-list hidden">
-          <div class="scroll-chips" id="adv-sub-filters">
-            <button type="button" class="chip active" data-status="all">All</button>
-            <button type="button" class="chip" data-status="pending">Pending</button>
-            <button type="button" class="chip" data-status="approved">Approved</button>
-            <button type="button" class="chip" data-status="paid">Paid</button>
-            <button type="button" class="chip" data-status="rejected">Rejected</button>
-          </div>
-          <div id="adv-submissions-list" class="stack-list"></div>
-        </div>
-
-        <!-- Advertiser Panel 3: Your Ads -->
-        <div id="adv-panel-campaigns" class="stack-list hidden">
-          <div id="adv-campaigns-list" class="stack-list"></div>
-        </div>
-      </section>
-
-      <!-- =================================================================
-           TAB 4: ME (UPI SETTINGS & ACCOUNT)
-      ================================================================== -->
-      <section id="tab-me" class="app-screen screen-scroll hidden">
-        <header class="screen-header">
-          <h1>Profile</h1>
-          <span class="card-hint mono" id="me-version">v1.0.6</span>
-        </header>
-
-        <!-- Account Status Card -->
-        <article class="surface-card" id="me-account-card">
-          <div id="me-guest-box" class="stack-tight">
-            <div class="card-kicker">Not signed in</div>
-            <h3 class="card-title">Save your earnings &amp; UPI</h3>
-            <p class="card-copy">Sign up free so your payouts and UPI ID stay synced on every device.</p>
-            <button type="button" class="btn-primary-xl" id="btn-me-auth">Sign up / Log in</button>
-          </div>
-
-          <div id="me-signed-box" class="stack-tight hidden">
-            <div class="row-between">
-              <div>
-                <div class="card-kicker">Signed in</div>
-                <strong class="mono" id="me-email"></strong>
-              </div>
-              <span class="premium-pill hidden" id="me-premium-pill">Premium</span>
-            </div>
-            <div class="row-between hidden" id="me-ref-row">
-              <span class="card-hint">Invite code: <strong class="mono" id="me-ref-code"></strong></span>
-              <button type="button" class="quiet-link" id="btn-me-copy-ref">Copy</button>
-            </div>
-            <button type="button" class="btn-danger-outline" id="btn-me-logout">Log out</button>
-          </div>
-        </article>
-
-        <!-- UPI Payout Card -->
-        <article class="surface-card" id="upi-card">
-          <div class="card-kicker">UPI payouts</div>
-          <h3 class="card-title" id="upi-card-heading">Where we send your ₹</h3>
-          <p class="card-hint" id="upi-bar-text">Not set yet</p>
-
-          <form id="upi-form" class="form-stack" style="margin-top: 14px" novalidate>
-            <div class="field">
-              <label for="upi-full-name">Your name</label>
-              <input id="upi-full-name" name="full_name" type="text" class="input-big" required placeholder="Priya Sharma" autocomplete="name" />
-            </div>
-
-            <div class="field">
-              <label for="upi-id">UPI ID</label>
-              <input
-                id="upi-id"
-                name="upi_id"
-                type="text"
-                class="input-big mono"
-                required
-                placeholder="name@okicici"
-                autocomplete="off"
-                spellcheck="false"
-              />
-            </div>
-
-            <div class="scroll-chips" id="upi-handle-chips" aria-label="Quick UPI handles">
-              <button type="button" class="chip" data-handle="@okicici">@okicici</button>
-              <button type="button" class="chip" data-handle="@ybl">@ybl</button>
-              <button type="button" class="chip" data-handle="@paytm">@paytm</button>
-              <button type="button" class="chip" data-handle="@okhdfcbank">@okhdfcbank</button>
-              <button type="button" class="chip" data-handle="@okaxis">@okaxis</button>
-              <button type="button" class="chip" data-handle="@ibl">@ibl</button>
-            </div>
-
-            <div class="field">
-              <label for="upi-app">UPI app</label>
-              <select id="upi-app" name="upi_app" class="input-big" aria-label="UPI App">
-                <option value="Google Pay">Google Pay</option>
-                <option value="PhonePe">PhonePe</option>
-                <option value="Paytm">Paytm</option>
-                <option value="BHIM UPI">BHIM UPI</option>
-                <option value="Other">Other UPI</option>
-              </select>
-            </div>
-
-            <button type="submit" class="btn-primary-xl" id="btn-save-upi">Save UPI</button>
-          </form>
-        </article>
       </section>
 
       <!-- =================================================================
@@ -636,11 +661,11 @@
               <div class="stack-tight" id="signup-upi-fields">
                 <div class="field">
                   <label for="signup-name">Your name <span class="opt">(optional)</span></label>
-                  <input id="signup-name" name="full_name" type="text" class="input-big" placeholder="Priya Sharma" autocomplete="name" />
+                  <input id="signup-name" name="full_name" type="text" class="input-big" placeholder="Your full name" autocomplete="name" />
                 </div>
                 <div class="field">
                   <label for="signup-upi">UPI ID <span class="opt">(optional)</span></label>
-                  <input id="signup-upi" name="upi_id" type="text" class="input-big mono" placeholder="name@okicici" autocomplete="off" spellcheck="false" />
+                  <input id="signup-upi" name="upi_id" type="text" class="input-big mono" placeholder="yourname@okicici" autocomplete="off" spellcheck="false" />
                 </div>
               </div>
               <button type="submit" class="btn-primary-xl" id="btn-signup-submit">

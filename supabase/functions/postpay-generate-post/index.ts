@@ -345,10 +345,23 @@ Deno.serve(async (req: Request) => {
     const supabaseUrl = Deno.env.get('SUPABASE_URL') || '';
     const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
 
+    // Enforce real logged-in Supabase user (blocks anonymous bots & bibo.run anon sessions)
+    const authHeader = req.headers.get('authorization') || '';
+    const token = authHeader.replace(/^Bearer\s+/i, '').trim();
+    if (!token) {
+      return jsonResponse({ error: 'Please log in before drafting a post.' }, 401);
+    }
+
+    const authClient = createClient(supabaseUrl, serviceKey);
+    const { data: userRes, error: userErr } = await authClient.auth.getUser(token);
+    const authedUser = userRes?.user || null;
+    if (userErr || !authedUser || !authedUser.id || authedUser.is_anonymous || !authedUser.email) {
+      return jsonResponse({ error: 'Please log in with your account before drafting a post.' }, 401);
+    }
+
     const body = await req.json();
     const campaignId = String(body?.campaign_id || '').trim();
     const network = String(body?.network || 'instagram').trim().toLowerCase();
-    const posterKey = String(body?.poster_key || '').trim();
     const requestedStyle = String(body?.style || 'random').trim().toLowerCase();
     const style =
       requestedStyle === 'random' || !FLAVORS[requestedStyle]
@@ -357,7 +370,7 @@ Deno.serve(async (req: Request) => {
     const variation = Number(body?.variation || Math.floor(Math.random() * 10000) + 1);
 
     if (!campaignId) return jsonResponse({ error: 'campaign_id is required.' }, 400);
-    if (!checkBurstLimit(posterKey)) {
+    if (!checkBurstLimit(authedUser.id)) {
       return jsonResponse({ error: 'Slow down a little, try again in a few seconds.' }, 429);
     }
 

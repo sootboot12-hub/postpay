@@ -13,8 +13,6 @@ const SUPABASE_UMD_PATH = path.join(
   'umd',
   'supabase.js'
 );
-const SCHEMA_SQL_PATH = path.join(ROOT_DIR, 'supabase', 'schema.sql');
-const SEED_SQL_PATH = path.join(ROOT_DIR, 'supabase', 'seed.sql');
 
 function loadDotEnv(filePath) {
   if (!fs.existsSync(filePath)) return;
@@ -117,14 +115,6 @@ const server = http.createServer((req, res) => {
 
   if (req.method === 'GET' && pathname === '/api/config') {
     return sendJson(res, 200, getSupabaseEnvConfig());
-  }
-
-  if (req.method === 'GET' && (pathname === '/api/schema.sql' || pathname === '/schema.sql')) {
-    return serveFile(res, SCHEMA_SQL_PATH, 'text/plain; charset=utf-8');
-  }
-
-  if (req.method === 'GET' && pathname === '/api/seed.sql') {
-    return serveFile(res, SEED_SQL_PATH, 'text/plain; charset=utf-8');
   }
 
   if (req.method === 'GET' && pathname === '/vendor/supabase.js') {

@@ -71,6 +71,7 @@ const state = {
   editingCampaignId: null,
   payingSubmissionId: null,
   campaigns: [],
+  myCampaigns: [],
   mySubmissions: [],
   submissions: [],
   allReferralEarnings: [],
@@ -523,33 +524,38 @@ async function refreshData({ includeAllSubmissions = false } = {}) {
   }
   refreshInFlight = true;
   try {
-    const needAllSubs = includeAllSubmissions || state.navTab === 'advertise';
-    const tasks = [
-      store.listCampaigns(),
-      store.listMySubmissions(),
-      store.getPosterProfile(),
-      store.getReferralSummary(),
-    ];
-    if (needAllSubs) {
-      tasks.push(store.listSubmissions(200));
-      tasks.push(store.listAllReferralEarnings(200));
-    }
+    const authed = store.isAuthenticated();
+    const needAdvData = authed && (includeAllSubmissions || state.navTab === 'advertise');
 
-    const results = await Promise.all(tasks);
-    state.campaigns = results[0];
-    state.mySubmissions = results[1];
-    state.profile = results[2];
-    state.referralSummary = results[3] || {
-      invited_count: 0,
-      earned_amount: 0,
-      paid_amount: 0,
-      pending_amount: 0,
-      earnings: [],
-    };
-    if (needAllSubs) {
-      state.submissions = results[4];
-      state.allReferralEarnings = results[5] || [];
+    const [campaigns, mySubs, profile, refSummary, myCamps] = await Promise.all([
+      store.listCampaigns(),
+      authed ? store.listMySubmissions() : Promise.resolve([]),
+      authed ? store.getPosterProfile() : Promise.resolve(null),
+      authed
+        ? store.getReferralSummary()
+        : Promise.resolve({ invited_count: 0, earned_amount: 0, paid_amount: 0, pending_amount: 0, earnings: [] }),
+      authed ? store.listMyCampaigns() : Promise.resolve([]),
+    ]);
+
+    state.campaigns = campaigns;
+    state.mySubmissions = mySubs;
+    state.profile = profile;
+    state.referralSummary = refSummary;
+    state.myCampaigns = myCamps;
+
+    if (needAdvData) {
+      const myIds = myCamps.map((c) => c.id);
+      const [advSubs, advRefs] = await Promise.all([
+        store.listAdvertiserSubmissions(myIds, 200),
+        store.listAdvertiserReferralEarnings(myIds, 200),
+      ]);
+      state.submissions = advSubs;
+      state.allReferralEarnings = advRefs;
       state.advSubmissionsLoaded = true;
+    } else if (!authed) {
+      state.submissions = [];
+      state.allReferralEarnings = [];
+      state.advSubmissionsLoaded = false;
     }
     renderAll();
   } catch (err) {
@@ -611,12 +617,15 @@ function renderFeed() {
   state.feedJobs = jobs;
 
   const feedKey =
+    (store.getUserId() || 'guest') +
+    '|' +
     state.posterNetFilter +
     '|' +
     jobs.map((j) => `${j.campaign.id}:${j.networkId}:${j.rate}:${j.spots}:${j.campaign.title}:${j.campaign.brief || ''}`).join(',');
 
   if (feedKey !== lastRenderedFeedKey) {
     lastRenderedFeedKey = feedKey;
+    const currentUid = store.getUserId();
 
     const jobSlidesHtml = jobs
       .map((job, idx) => {
@@ -626,6 +635,7 @@ function renderFeed() {
         const payStr = formatINR(job.rate);
         const spotsText = job.spots === 1 ? '1 spot left' : `${job.spots.toLocaleString('en-IN')} spots left`;
         const showCue = idx === 0 && !state.hasSwipedFeed;
+        const isOwnAd = Boolean(currentUid && job.campaign.advertiser_id && job.campaign.advertiser_id === currentUid);
 
         return `
           <article
@@ -657,14 +667,18 @@ function renderFeed() {
             </div>
 
             <div class="job-slide-bottom">
-              <button
-                type="button"
-                class="btn-primary-xl"
-                data-start-job="${escapeHtml(job.campaign.id)}"
-                data-job-net="${escapeHtml(job.networkId)}"
-              >
-                <span>Start &amp; earn ${escapeHtml(payStr)} →</span>
-              </button>
+              ${
+                isOwnAd
+                  ? `<button type="button" class="btn-primary-xl btn-own-ad" data-go-advertise="1"><span>Your ad · Manage →</span></button>`
+                  : `<button
+                      type="button"
+                      class="btn-primary-xl"
+                      data-start-job="${escapeHtml(job.campaign.id)}"
+                      data-job-net="${escapeHtml(job.networkId)}"
+                    >
+                      <span>Start &amp; earn ${escapeHtml(payStr)} →</span>
+                    </button>`
+              }
               <div class="swipe-cue ${showCue ? '' : 'hidden'}" data-swipe-cue>
                 <span>↑ Swipe up for more</span>
               </div>
@@ -807,6 +821,30 @@ function renderPosterFilters() {
 function openJobFlow(campaignId, networkId) {
   const camp = state.campaigns.find((c) => c.id === campaignId);
   if (!camp || !camp.networks?.[networkId]) return;
+
+  // Enforce login BEFORE starting any job / drafting / posting
+  if (!store.isAuthenticated()) {
+    const rate = Number(camp.networks?.[networkId] || 0);
+    const net = NETWORK_MAP[networkId];
+    const netName = net ? net.headlineName || net.name : networkId;
+    openAuthSheet({
+      tab: 'signup',
+      note: rate
+        ? `Log in or create a free account to post on ${netName} and earn ${formatINR(rate)} on UPI.`
+        : 'Log in or create a free account to start this job and get paid on UPI.',
+      onAuthed: async () => {
+        await refreshData();
+        openJobFlow(campaignId, networkId);
+      },
+    });
+    return;
+  }
+
+  if (camp.advertiser_id && camp.advertiser_id === store.getUserId()) {
+    showToast('You cannot submit posts to your own ad.', 'warn');
+    switchNavTab('advertise');
+    return;
+  }
 
   state.flowOpen = true;
   state.flowCampaignId = campaignId;
@@ -1357,9 +1395,14 @@ function renderAuthUI() {
       : 'Me';
   }
 
-  // Profile tab account card
+  // Gate Wallet, Advertise, and Profile strictly behind login
+  document.getElementById('wallet-login-gate')?.classList.toggle('hidden', authed);
+  document.getElementById('wallet-authed-content')?.classList.toggle('hidden', !authed);
+  document.getElementById('adv-login-gate')?.classList.toggle('hidden', authed);
+  document.getElementById('adv-authed-content')?.classList.toggle('hidden', !authed);
   document.getElementById('me-guest-box')?.classList.toggle('hidden', authed);
-  document.getElementById('me-signed-box')?.classList.toggle('hidden', !authed);
+  document.getElementById('me-authed-content')?.classList.toggle('hidden', !authed);
+
   if (authed) {
     const meEmail = document.getElementById('me-email');
     if (meEmail) meEmail.textContent = email || 'Signed in';
@@ -1604,7 +1647,7 @@ function renderEditModeBanner() {
     return;
   }
 
-  const camp = state.campaigns.find((c) => c.id === state.editingCampaignId);
+  const camp = state.myCampaigns.find((c) => c.id === state.editingCampaignId);
   banner.classList.remove('hidden');
   if (camp) {
     const spent = Math.max(0, Math.round((camp.total_budget - camp.remaining_budget) * 100) / 100);
@@ -1615,7 +1658,7 @@ function renderEditModeBanner() {
 }
 
 function startEditingCampaign(campaignId) {
-  const camp = state.campaigns.find((c) => c.id === campaignId);
+  const camp = state.myCampaigns.find((c) => c.id === campaignId);
   if (!camp) return;
 
   state.editingCampaignId = camp.id;
@@ -1845,21 +1888,21 @@ function renderAdvertiserPayouts() {
 }
 
 function renderAdvertiserCampaigns() {
-  document.getElementById('count-adv-campaigns').textContent = String(state.campaigns.length);
+  document.getElementById('count-adv-campaigns').textContent = String(state.myCampaigns.length);
   const list = document.getElementById('adv-campaigns-list');
   if (!list) return;
 
-  if (state.campaigns.length === 0) {
+  if (state.myCampaigns.length === 0) {
     list.innerHTML = `
       <div class="empty-state">
         <strong>No ads yet</strong>
-        <span>Create your first ad in the New ad tab.</span>
+        <span>You haven't published any ads on this account yet. Create one in the New ad tab.</span>
       </div>
     `;
     return;
   }
 
-  list.innerHTML = state.campaigns
+  list.innerHTML = state.myCampaigns
     .map((c) => {
       const chips = Object.entries(c.networks || {})
         .map(([netId, rate]) => {
@@ -1868,12 +1911,11 @@ function renderAdvertiserCampaigns() {
         })
         .join('');
       const nextStatus = c.status === 'active' ? 'paused' : 'active';
-      const isMine = Boolean(store.isAuthenticated() && c.advertiser_id && c.advertiser_id === store.user.id);
 
       return `
         <article class="surface-card">
           <div class="row-between">
-            <span class="card-hint">${escapeHtml(c.advertiser_name)} · ${relativeTime(c.created_at)}${isMine ? '<span class="owner-pill">Yours</span>' : ''}</span>
+            <span class="card-hint">${escapeHtml(c.advertiser_name)} · ${relativeTime(c.created_at)}</span>
             <span class="status-tag tag-${escapeHtml(c.status)}">${escapeHtml(c.status)}</span>
           </div>
           <h3 class="card-title">${escapeHtml(c.title)}</h3>
@@ -2320,6 +2362,21 @@ function wireEvents() {
     }
   });
 
+  // Login Gate Buttons
+  document.getElementById('btn-wallet-gate-login')?.addEventListener('click', () => {
+    openAuthSheet({
+      tab: 'login',
+      note: 'Log in or sign up to view your posts, UPI payouts, and referral earnings.',
+    });
+  });
+  document.getElementById('btn-adv-gate-login')?.addEventListener('click', () => {
+    openAuthSheet({
+      tab: 'login',
+      hideSignupUpi: true,
+      note: 'Log in or sign up to create ads and manage payouts for your campaigns.',
+    });
+  });
+
   // ---------------- Profile / UPI / Auth Events ----------------
 
   document.getElementById('btn-me-auth')?.addEventListener('click', () => {
@@ -2335,10 +2392,15 @@ function wireEvents() {
       await store.signOut();
       clearLocalUserInputs();
       state.profile = null;
+      state.myCampaigns = [];
       state.mySubmissions = [];
+      state.submissions = [];
+      state.allReferralEarnings = [];
+      state.advSubmissionsLoaded = false;
+      state.editingCampaignId = null;
       state.referralSummary = { invited_count: 0, earned_amount: 0, paid_amount: 0, pending_amount: 0, earnings: [] };
       showToast('Logged out');
-      await refreshData({ includeAllSubmissions: state.navTab === 'advertise' });
+      await refreshData();
     } catch (err) {
       showToast(err.message, 'error');
     } finally {
