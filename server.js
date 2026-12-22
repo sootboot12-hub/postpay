@@ -81,7 +81,9 @@ function serveFile(res, filePath, contentTypeOverride) {
     const contentType = contentTypeOverride || MIME_TYPES[ext] || 'application/octet-stream';
     res.writeHead(200, {
       'Content-Type': contentType,
-      'Cache-Control': ext === '.html' ? 'no-cache' : 'public, max-age=300',
+      'Cache-Control': ['.html', '.css', '.js', '.json'].includes(ext)
+        ? 'no-cache'
+        : 'public, max-age=300',
     });
     res.end(data);
   });
