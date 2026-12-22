@@ -84,6 +84,11 @@ a {
   color: var(--amber);
 }
 
+.text-danger {
+  color: var(--danger);
+  font-weight: 600;
+}
+
 .app-shell {
   min-height: 100dvh;
   display: flex;

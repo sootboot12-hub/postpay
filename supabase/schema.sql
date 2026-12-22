@@ -60,6 +60,7 @@ create table if not exists public.postpay_submissions (
   poster_upi_id text not null check (poster_upi_id ~* '^[a-z0-9._-]{2,128}@[a-z]{2,64}$'),
   network text not null,
   post_url text not null check (post_url ~* '^https?://'),
+  normalized_post_url text not null default '',
   payout_amount numeric(12, 2) not null check (payout_amount > 0),
   status text not null default 'pending' check (status in ('pending', 'approved', 'paid', 'rejected')),
   payout_ref text not null default '',
@@ -74,6 +75,131 @@ create index if not exists idx_postpay_submissions_campaign
 
 create index if not exists idx_postpay_submissions_poster_key
   on public.postpay_submissions (poster_key, created_at desc);
+
+-- Global partial unique index: one canonical social post link can never be
+-- submitted or paid twice across active/pending/approved/paid submissions.
+create unique index if not exists uq_postpay_submissions_normalized_active
+  on public.postpay_submissions (normalized_post_url)
+  where status <> 'rejected' and normalized_post_url <> '';
+
+-- ----------------------------------------------------------------------------
+-- 3b. Canonical Social Post URL Normalizer (Anti-Duplicate / Anti-Double-Pay)
+--     Strips tracking params (?igsh, ?s, ?si, ?utm_*), mobile subdomains,
+--     protocol differences, trailing slashes, and normalizes platform aliases
+--     (twitter.com -> x.com, youtu.be -> youtube.com, instagr.am -> instagram.com,
+--     redd.it -> reddit.com, threads.com -> threads.net, telegram.me -> t.me).
+-- ----------------------------------------------------------------------------
+create or replace function public.postpay_normalize_post_url(p_url text)
+returns text
+language plpgsql
+immutable
+as $$
+declare
+  v_raw text;
+  v_no_proto text;
+  v_no_hash text;
+  v_host text;
+  v_path_query text;
+  v_path text;
+  v_query text;
+  v_match text[];
+begin
+  v_raw := trim(coalesce(p_url, ''));
+  if v_raw = '' then
+    return '';
+  end if;
+
+  v_no_hash := split_part(v_raw, '#', 1);
+  v_no_proto := regexp_replace(v_no_hash, '^https?://', '', 'i');
+
+  if position('/' in v_no_proto) > 0 then
+    v_host := lower(split_part(v_no_proto, '/', 1));
+    v_path_query := substr(v_no_proto, position('/' in v_no_proto));
+  else
+    v_host := lower(v_no_proto);
+    v_path_query := '/';
+  end if;
+
+  -- Strip common subdomains
+  v_host := regexp_replace(v_host, '^(www\.|m\.|mobile\.|mbasic\.|old\.|new\.|amp\.|touch\.)+', '', 'i');
+
+  v_path := split_part(v_path_query, '?', 1);
+  v_query := case when position('?' in v_path_query) > 0 then split_part(v_path_query, '?', 2) else '' end;
+  v_path := regexp_replace(v_path, '/+$', '');
+
+  -- X / Twitter: canonicalize by numeric tweet status ID
+  if v_host in ('x.com', 'twitter.com') then
+    v_match := regexp_match(v_path, '/status(?:es)?/([0-9]+)', 'i');
+    if v_match is not null then
+      return 'x.com/status/' || v_match[1];
+    end if;
+    return 'x.com' || lower(v_path);
+  end if;
+
+  -- Instagram: canonicalize reel / reels / p / tv shortcode (case-sensitive shortcodes -> lowercase safe for dedup)
+  if v_host in ('instagram.com', 'instagr.am') then
+    v_match := regexp_match(v_path, '/(?:reel|reels|p|tv)/([A-Za-z0-9_-]+)', 'i');
+    if v_match is not null then
+      return 'instagram.com/' || v_match[1];
+    end if;
+    return 'instagram.com' || v_path;
+  end if;
+
+  -- YouTube / Shorts / youtu.be: canonicalize by video ID
+  if v_host = 'youtu.be' then
+    v_match := regexp_match(v_path, '^/([A-Za-z0-9_-]{6,})', 'i');
+    if v_match is not null then
+      return 'youtube.com/' || v_match[1];
+    end if;
+  elsif v_host = 'youtube.com' then
+    v_match := regexp_match(v_path, '/(?:shorts|embed|live)/([A-Za-z0-9_-]{6,})', 'i');
+    if v_match is not null then
+      return 'youtube.com/' || v_match[1];
+    end if;
+    v_match := regexp_match(v_query, '(?:^|&)v=([A-Za-z0-9_-]{6,})', 'i');
+    if v_match is not null then
+      return 'youtube.com/' || v_match[1];
+    end if;
+    return 'youtube.com' || v_path;
+  end if;
+
+  -- Reddit / redd.it: canonicalize by submission ID
+  if v_host = 'redd.it' then
+    v_match := regexp_match(v_path, '^/([A-Za-z0-9]+)', 'i');
+    if v_match is not null then
+      return 'reddit.com/' || lower(v_match[1]);
+    end if;
+  elsif v_host = 'reddit.com' then
+    v_match := regexp_match(v_path, '/comments/([A-Za-z0-9]+)', 'i');
+    if v_match is not null then
+      return 'reddit.com/' || lower(v_match[1]);
+    end if;
+    return 'reddit.com' || lower(v_path);
+  end if;
+
+  -- Threads alias
+  if v_host in ('threads.net', 'threads.com') then
+    return 'threads.net' || v_path;
+  end if;
+
+  -- Telegram alias
+  if v_host in ('t.me', 'telegram.me', 'telegram.dog') then
+    return 't.me' || lower(v_path);
+  end if;
+
+  -- Facebook: preserve meaningful fbid/story_fbid/v query params if present
+  if v_host in ('facebook.com', 'fb.com', 'fb.watch') then
+    v_match := regexp_match(v_query, '(?:^|&)(?:story_fbid|fbid|v)=([A-Za-z0-9_-]+)', 'i');
+    if v_match is not null then
+      return 'facebook.com' || lower(v_path) || '?id=' || v_match[1];
+    end if;
+    return 'facebook.com' || lower(v_path);
+  end if;
+
+  -- LinkedIn & generic URLs: strip tracking query params and trailing slash
+  return v_host || v_path;
+end;
+$$;
 
 -- ----------------------------------------------------------------------------
 -- 4. Updated-at Trigger
@@ -118,7 +244,9 @@ declare
   v_campaign public.postpay_campaigns%rowtype;
   v_rate numeric(12, 2);
   v_clean_url text;
+  v_norm_url text;
   v_clean_upi text;
+  v_existing public.postpay_submissions%rowtype;
   v_submission public.postpay_submissions%rowtype;
 begin
   v_clean_url := trim(p_post_url);
@@ -130,6 +258,22 @@ begin
 
   if v_clean_url !~* '^https?://' then
     raise exception 'Posted link must start with http:// or https://';
+  end if;
+
+  v_norm_url := public.postpay_normalize_post_url(v_clean_url);
+  if v_norm_url = '' then
+    raise exception 'Enter a valid social post link.';
+  end if;
+
+  -- Check for duplicate canonical post link across all non-rejected submissions
+  select * into v_existing
+  from public.postpay_submissions
+  where normalized_post_url = v_norm_url
+    and status <> 'rejected'
+  limit 1;
+
+  if found then
+    raise exception 'Duplicate link detected: this post has already been submitted (status: %). Same link cannot be paid twice.', v_existing.status;
   end if;
 
   select * into v_campaign
@@ -168,6 +312,7 @@ begin
     poster_upi_id,
     network,
     post_url,
+    normalized_post_url,
     payout_amount,
     status
   )
@@ -179,6 +324,7 @@ begin
     v_clean_upi,
     p_network,
     v_clean_url,
+    v_norm_url,
     v_rate,
     'pending'
   )
@@ -250,6 +396,22 @@ begin
     return v_sub;
   end if;
 
+  if v_sub.status = 'paid' then
+    raise exception 'This submission has already been paid and cannot be paid again.';
+  elsif v_sub.status = 'rejected' then
+    raise exception 'Rejected submissions cannot be approved or paid.';
+  end if;
+
+  -- Belt-and-suspenders guard: ensure no OTHER paid/approved row exists for the same normalized link
+  if v_sub.normalized_post_url <> '' and exists (
+    select 1 from public.postpay_submissions
+    where normalized_post_url = v_sub.normalized_post_url
+      and id <> v_sub.id
+      and status in ('approved', 'paid')
+  ) then
+    raise exception 'Another submission for this exact post link has already been approved or paid.';
+  end if;
+
   if v_sub.status = 'pending' then
     if v_campaign.remaining_budget < v_sub.payout_amount then
       raise exception 'Insufficient remaining campaign budget (₹%) to cover ₹% payout.',
@@ -270,8 +432,6 @@ begin
     set remaining_budget = v_new_remaining,
         status = v_new_campaign_status
     where id = v_campaign.id;
-  elsif v_sub.status = 'rejected' then
-    raise exception 'Rejected submissions cannot be approved or paid.';
   end if;
 
   update public.postpay_submissions

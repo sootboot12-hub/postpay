@@ -110,6 +110,77 @@ export function matchesNetworkHost(networkId, urlStr) {
   return net.hosts.some((h) => host === h || host.endsWith('.' + h));
 }
 
+export function normalizePostUrl(urlStr) {
+  const raw = String(urlStr || '').trim();
+  if (!isValidHttpUrl(raw)) return '';
+  try {
+    const parsed = new URL(raw);
+    const host = parsed.hostname
+      .toLowerCase()
+      .replace(/^(www\.|m\.|mobile\.|mbasic\.|old\.|new\.|amp\.|touch\.)+/i, '');
+    const path = parsed.pathname.replace(/\/+$/, '');
+
+    // X / Twitter
+    if (host === 'x.com' || host === 'twitter.com') {
+      const m = path.match(/\/status(?:es)?\/([0-9]+)/i);
+      return m ? `x.com/status/${m[1]}` : `x.com${path.toLowerCase()}`;
+    }
+
+    // Instagram
+    if (host === 'instagram.com' || host === 'instagr.am') {
+      const m = path.match(/\/(?:reel|reels|p|tv)\/([A-Za-z0-9_-]+)/i);
+      return m ? `instagram.com/${m[1]}` : `instagram.com${path}`;
+    }
+
+    // YouTube / Shorts / youtu.be
+    if (host === 'youtu.be') {
+      const m = path.match(/^\/([A-Za-z0-9_-]{6,})/i);
+      if (m) return `youtube.com/${m[1]}`;
+    } else if (host === 'youtube.com') {
+      const m = path.match(/\/(?:shorts|embed|live)\/([A-Za-z0-9_-]{6,})/i);
+      if (m) return `youtube.com/${m[1]}`;
+      const v = parsed.searchParams.get('v');
+      if (v && /^[A-Za-z0-9_-]{6,}$/.test(v)) return `youtube.com/${v}`;
+      return `youtube.com${path}`;
+    }
+
+    // Reddit / redd.it
+    if (host === 'redd.it') {
+      const m = path.match(/^\/([A-Za-z0-9]+)/i);
+      if (m) return `reddit.com/${m[1].toLowerCase()}`;
+    } else if (host === 'reddit.com') {
+      const m = path.match(/\/comments\/([A-Za-z0-9]+)/i);
+      if (m) return `reddit.com/${m[1].toLowerCase()}`;
+      return `reddit.com${path.toLowerCase()}`;
+    }
+
+    // Threads
+    if (host === 'threads.net' || host === 'threads.com') {
+      return `threads.net${path}`;
+    }
+
+    // Telegram
+    if (host === 't.me' || host === 'telegram.me' || host === 'telegram.dog') {
+      return `t.me${path.toLowerCase()}`;
+    }
+
+    // Facebook
+    if (host === 'facebook.com' || host === 'fb.com' || host === 'fb.watch') {
+      const idParam =
+        parsed.searchParams.get('story_fbid') ||
+        parsed.searchParams.get('fbid') ||
+        parsed.searchParams.get('v');
+      return idParam
+        ? `facebook.com${path.toLowerCase()}?id=${idParam}`
+        : `facebook.com${path.toLowerCase()}`;
+    }
+
+    return `${host}${path}`;
+  } catch {
+    return '';
+  }
+}
+
 const STORAGE_KEYS = {
   sbConfig: 'postpay_supabase_config_v1',
   posterKey: 'postpay_poster_key_v1',
@@ -893,7 +964,9 @@ export class PostPayStore {
       });
       if (error) {
         if (error.code === '23505') {
-          throw new Error('This posted link has already been submitted for this campaign.');
+          throw new Error(
+            'Duplicate link detected: this post link has already been submitted and cannot be paid twice.'
+          );
         }
         throw new Error(error.message);
       }
@@ -916,11 +989,17 @@ export class PostPayStore {
         `Campaign remaining budget (₹${campaign.remaining_budget}) is too low for ₹${rate}.`
       );
     }
+    const normUrl = normalizePostUrl(cleanUrl);
     const duplicate = state.submissions.find(
-      (s) => s.campaign_id === campaign_id && s.post_url.toLowerCase() === cleanUrl.toLowerCase()
+      (s) =>
+        s.status !== 'rejected' &&
+        ((s.normalized_post_url && s.normalized_post_url === normUrl) ||
+          normalizePostUrl(s.post_url) === normUrl)
     );
     if (duplicate) {
-      throw new Error('This posted link has already been submitted for this campaign.');
+      throw new Error(
+        `Duplicate link detected: this post has already been submitted (status: ${duplicate.status}). Same link cannot be paid twice.`
+      );
     }
 
     const sub = {
@@ -932,6 +1011,7 @@ export class PostPayStore {
       poster_upi_id: cleanUpi,
       network,
       post_url: cleanUrl,
+      normalized_post_url: normUrl,
       payout_amount: rate,
       status: 'pending',
       payout_ref: '',
@@ -981,6 +1061,9 @@ export class PostPayStore {
       sub.notes = String(notes || '').trim() || sub.notes;
       sub.reviewed_at = new Date().toISOString();
     } else {
+      if (sub.status === 'paid') {
+        throw new Error('This submission has already been paid and cannot be paid again.');
+      }
       if (sub.status === 'rejected') {
         throw new Error('Rejected submissions cannot be approved or paid.');
       }

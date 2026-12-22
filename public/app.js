@@ -5,6 +5,7 @@ import {
   isValidHttpUrl,
   isValidUpiId,
   matchesNetworkHost,
+  normalizePostUrl,
 } from './supabase-store.js';
 
 const store = new PostPayStore();
@@ -456,6 +457,12 @@ function openSubmitSheet(campaignId, preferredNetworkId = '') {
   }
 
   renderSubmitSheet();
+  document.getElementById('btn-submit-post').disabled = false;
+  const hint = document.getElementById('poster-url-hint');
+  if (!document.getElementById('poster-post-url').value.trim()) {
+    hint.textContent = 'Make sure the post is public so the advertiser can verify it.';
+    hint.className = 'field-hint';
+  }
   document.getElementById('submit-sheet').classList.remove('hidden');
   document.body.style.overflow = 'hidden';
 
@@ -1057,10 +1064,34 @@ function wireEvents() {
     loadOrGeneratePostForCurrentNetwork();
   });
 
+  function findDuplicateSubmission(urlStr) {
+    const norm = normalizePostUrl(urlStr);
+    if (!norm) return null;
+    return (
+      state.submissions.find(
+        (s) =>
+          s.status !== 'rejected' &&
+          ((s.normalized_post_url && s.normalized_post_url === norm) ||
+            normalizePostUrl(s.post_url) === norm)
+      ) || null
+    );
+  }
+
   function updateUrlHint() {
     const urlVal = document.getElementById('poster-post-url').value.trim();
     const hint = document.getElementById('poster-url-hint');
+    const submitBtn = document.getElementById('btn-submit-post');
     const net = NETWORK_MAP[state.sheetNetworkId];
+
+    const dup = urlVal && isValidHttpUrl(urlVal) ? findDuplicateSubmission(urlVal) : null;
+    if (dup) {
+      hint.textContent = `Already submitted (${dup.status}) — duplicate links are blocked so the same post can't be paid twice.`;
+      hint.className = 'field-hint text-danger';
+      submitBtn.disabled = true;
+      return;
+    }
+
+    submitBtn.disabled = false;
     if (urlVal && isValidHttpUrl(urlVal) && net && !matchesNetworkHost(net.id, urlVal)) {
       hint.textContent = `Check link: doesn't look like a ${net.name} link (${net.hosts.join(', ')}).`;
       hint.className = 'field-hint text-amber';
@@ -1084,6 +1115,16 @@ function wireEvents() {
     e.preventDefault();
     const btn = document.getElementById('btn-submit-post');
     const postUrl = document.getElementById('poster-post-url').value.trim();
+
+    const dup = findDuplicateSubmission(postUrl);
+    if (dup) {
+      showToast(
+        `Duplicate link blocked — this post was already submitted (${dup.status}).`,
+        'error'
+      );
+      return;
+    }
+
     btn.disabled = true;
 
     try {
