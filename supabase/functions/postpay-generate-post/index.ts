@@ -150,6 +150,144 @@ Random thing I messed with earlier, shows where the sun actually sets from your 
 was curious why sunlight stopped hitting my window at 5pm and ended up on https://example.org
 Anyone else ever check what angle the sun hits their block? Pulled mine up on https://example.org`;
 
+interface SubredditSuggestion {
+  name: string;
+  why: string;
+}
+
+const REDDIT_SYSTEM_PROMPT = `${SYSTEM_PROMPT}
+
+You are writing for Reddit specifically. Output ONLY valid JSON with this exact shape:
+{
+  "title": "short casual everyday Reddit post title (under 100 chars, zero hype, zero emojis, zero exclamation marks, zero ad tone)",
+  "post_text": "1-2 short blunt everyday sentences + the exact URL, zero emojis, zero hashtags, zero exclamation marks, zero sales pitch",
+  "subreddits": [
+    { "name": "r/SubredditName", "why": "3-5 word reason it fits" }
+  ]
+}
+
+Rules for subreddits:
+- Suggest 3 to 4 REAL, active, well-known public subreddits that genuinely match the topic and accept casual link/discussion posts.
+- Mix niche topic subreddits (e.g. r/hiking, r/maps, r/IndiaCoffee, r/freelanceIndia) with 1 broader fit (e.g. r/InternetIsBeautiful, r/indiasocial, r/SideProject) where appropriate.
+- Never invent fake subreddit names. Never include NSFW subreddits. Always prefix with r/.
+- Keep "why" ultra-short (3-5 words max, lowercase).`;
+
+function suggestFallbackSubreddits(camp: {
+  advertiser_name: string;
+  title: string;
+  brief?: string;
+  generation_prompt?: string;
+}): SubredditSuggestion[] {
+  const hay = `${camp.advertiser_name} ${camp.title} ${camp.brief || ''} ${camp.generation_prompt || ''}`.toLowerCase();
+  if (/\b(peak|mountain|hill|hike|hiking|trek|trail|elevation|map|topograph|summit|outdoor)\b/.test(hay)) {
+    return [
+      { name: 'r/hiking', why: 'local peaks & trails' },
+      { name: 'r/maps', why: 'map & terrain nerds' },
+      { name: 'r/InternetIsBeautiful', why: 'cool free web tools' },
+      { name: 'r/indiasocial', why: 'casual everyday crowd' },
+    ];
+  }
+  if (/\b(run|running|marathon|shoe|fitness|gym|workout)\b/.test(hay)) {
+    return [
+      { name: 'r/running', why: 'runners & gear talk' },
+      { name: 'r/Fitness_India', why: 'indian fitness crowd' },
+      { name: 'r/trailrunning', why: 'outdoor trail runners' },
+      { name: 'r/indiasocial', why: 'casual general crowd' },
+    ];
+  }
+  if (/\b(gst|invoice|freelance|tax|finance|invest|upi|startup|business)\b/.test(hay)) {
+    return [
+      { name: 'r/freelanceIndia', why: 'indian freelancers' },
+      { name: 'r/StartUpIndia', why: 'builders & founders' },
+      { name: 'r/IndiaInvestments', why: 'money & finance crowd' },
+      { name: 'r/indiasocial', why: 'general indian crowd' },
+    ];
+  }
+  if (/\b(coffee|brew|tea|drink|food|snack|recipe|cafe)\b/.test(hay)) {
+    return [
+      { name: 'r/IndiaCoffee', why: 'coffee enthusiasts' },
+      { name: 'r/coffee', why: 'brewing discussions' },
+      { name: 'r/indiasocial', why: 'casual everyday crowd' },
+    ];
+  }
+  if (/\b(ai|code|dev|app|tool|browser|web|site|game|software|open[- ]source)\b/.test(hay)) {
+    return [
+      { name: 'r/InternetIsBeautiful', why: 'cool free web tools' },
+      { name: 'r/SideProject', why: 'indie web projects' },
+      { name: 'r/webdev', why: 'web builders' },
+      { name: 'r/indiasocial', why: 'casual general crowd' },
+    ];
+  }
+  return [
+    { name: 'r/InternetIsBeautiful', why: 'interesting web links' },
+    { name: 'r/indiasocial', why: 'casual everyday crowd' },
+    { name: 'r/SideProject', why: 'new indie tools' },
+    { name: 'r/india', why: 'broad indian community' },
+  ];
+}
+
+function normalizeSubreddits(
+  raw: unknown,
+  fallback: SubredditSuggestion[]
+): SubredditSuggestion[] {
+  const out: SubredditSuggestion[] = [];
+  const seen = new Set<string>();
+  const items = Array.isArray(raw) ? raw : [];
+
+  for (const item of items) {
+    let rawName = '';
+    let why = '';
+    if (typeof item === 'string') {
+      rawName = item;
+    } else if (item && typeof item === 'object') {
+      rawName = String((item as Record<string, unknown>).name || (item as Record<string, unknown>).subreddit || '');
+      why = String((item as Record<string, unknown>).why || (item as Record<string, unknown>).reason || '');
+    }
+    const stripped = rawName.trim().replace(/^\/+/, '').replace(/^r\//i, '');
+    if (!/^[A-Za-z0-9_]{2,21}$/.test(stripped)) continue;
+    const key = stripped.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({
+      name: `r/${stripped}`,
+      why: why.trim().replace(/\s+/g, ' ').slice(0, 44) || 'relevant community',
+    });
+    if (out.length >= 4) break;
+  }
+
+  for (const fb of fallback) {
+    if (out.length >= 3) break;
+    const key = fb.name.replace(/^r\//i, '').toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      out.push(fb);
+    }
+  }
+  return out;
+}
+
+function cleanRedditTitle(raw: string, fallback: string): string {
+  const cleaned = String(raw || '')
+    .replace(/^["'“”]+|["'“”]+$/g, '')
+    .replace(/\s*[—–]\s*/g, ', ')
+    .replace(/!+/g, '')
+    .replace(/(^|\s)#[a-zA-Z0-9_]+/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 120);
+  return cleaned.length >= 8 ? cleaned : fallback;
+}
+
+function buildFallbackRedditTitle(camp: { advertiser_name: string; title: string }): string {
+  const topic = camp.title.trim().toLowerCase();
+  const opts = [
+    `randomly stumbled on a site to ${topic}`,
+    `anyone else ever tried something to ${topic}?`,
+    `messed around with ${camp.advertiser_name} earlier (${topic})`,
+  ];
+  return opts[Math.floor(Math.random() * opts.length)].slice(0, 120);
+}
+
 interface ModelTarget {
   model: string;
   genConfig: Record<string, unknown>;
@@ -226,19 +364,29 @@ async function getCampaignCached(supabaseUrl: string, serviceKey: string, campai
   return data;
 }
 
-async function callSingleModel(apiKey: string, target: ModelTarget, userPrompt: string, timeoutMs = 4500) {
+async function callSingleModel(
+  apiKey: string,
+  target: ModelTarget,
+  userPrompt: string,
+  timeoutMs = 4500,
+  opts: { systemPrompt?: string; jsonMode?: boolean; maxOutputTokens?: number } = {}
+) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${target.model}:generateContent?key=${encodeURIComponent(apiKey)}`;
+    const genConfig: Record<string, unknown> = { ...target.genConfig };
+    if (opts.maxOutputTokens) genConfig.maxOutputTokens = opts.maxOutputTokens;
+    if (opts.jsonMode) genConfig.responseMimeType = 'application/json';
+
     const res = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       signal: controller.signal,
       body: JSON.stringify({
-        systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
+        systemInstruction: { parts: [{ text: opts.systemPrompt || SYSTEM_PROMPT }] },
         contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
-        generationConfig: target.genConfig,
+        generationConfig: genConfig,
       }),
     });
 
@@ -317,6 +465,54 @@ async function generateAntiSlop(apiKey: string, userPrompt: string, network: str
   throw new Error(lastErr || 'All models busy');
 }
 
+async function generateRedditAntiSlop(
+  apiKey: string,
+  userPrompt: string,
+  campaign: { advertiser_name: string; title: string; target_url: string; brief?: string; generation_prompt?: string }
+) {
+  const startIdx = Math.random() < 0.5 ? 0 : 1;
+  const order: ModelTarget[] = [
+    FAST_PRIMARY_POOL[startIdx],
+    FAST_PRIMARY_POOL[1 - startIdx],
+    FALLBACK_MODEL,
+  ];
+  const fallbackSubs = suggestFallbackSubreddits(campaign);
+  const fallbackTitle = buildFallbackRedditTitle(campaign);
+
+  let best: { title: string; text: string; subreddits: SubredditSuggestion[]; model: string } | null = null;
+  let lastErr = '';
+
+  for (let i = 0; i < order.length; i++) {
+    const target = order[i];
+    const promptToSend = best
+      ? `${userPrompt}\n\nIMPORTANT: The last attempt sounded too polished/marketer-y. Rewrite title + post_text to sound like a real blunt Redditor typing on their phone, with zero sales pitch and zero closing CTA. Keep valid JSON.`
+      : userPrompt;
+
+    try {
+      const res = await callSingleModel(apiKey, target, promptToSend, 5500, {
+        systemPrompt: REDDIT_SYSTEM_PROMPT,
+        jsonMode: true,
+        maxOutputTokens: 320,
+      });
+      const rawJson = res.text.replace(/^```(?:json)?\n?|\n?```$/g, '').trim();
+      const parsed = JSON.parse(rawJson);
+      const cleanedBody = cleanHumanOutput(String(parsed?.post_text || ''), 'reddit', campaign.target_url);
+      const cleanedTitle = cleanRedditTitle(String(parsed?.title || ''), fallbackTitle);
+      const subs = normalizeSubreddits(parsed?.subreddits, fallbackSubs);
+
+      if (!hasSlop(`${cleanedTitle} ${cleanedBody}`)) {
+        return { title: cleanedTitle, text: cleanedBody, subreddits: subs, model: res.model };
+      }
+      best = { title: cleanedTitle, text: cleanedBody, subreddits: subs, model: res.model };
+    } catch (err) {
+      lastErr = err instanceof Error ? err.message : String(err);
+    }
+  }
+
+  if (best) return best;
+  throw new Error(lastErr || 'All models busy');
+}
+
 function buildFallbackPost(
   camp: { advertiser_name: string; title: string; target_url: string },
   network: string
@@ -381,6 +577,16 @@ Deno.serve(async (req: Request) => {
     }
 
     if (!apiKey) {
+      if (network === 'reddit') {
+        return jsonResponse({
+          title: buildFallbackRedditTitle(campaign),
+          post_text: buildFallbackPost(campaign, network),
+          subreddits: suggestFallbackSubreddits(campaign),
+          network,
+          style,
+          model: 'template-fallback',
+        });
+      }
       return jsonResponse({
         post_text: buildFallbackPost(campaign, network),
         network,
@@ -407,9 +613,30 @@ Deno.serve(async (req: Request) => {
       .join('\n');
 
     try {
+      if (network === 'reddit') {
+        const res = await generateRedditAntiSlop(apiKey, userPrompt, campaign);
+        return jsonResponse({
+          title: res.title,
+          post_text: res.text,
+          subreddits: res.subreddits,
+          network,
+          style,
+          model: res.model,
+        });
+      }
       const { text, model } = await generateAntiSlop(apiKey, userPrompt, network, campaign.target_url);
       return jsonResponse({ post_text: text, network, style, model });
     } catch {
+      if (network === 'reddit') {
+        return jsonResponse({
+          title: buildFallbackRedditTitle(campaign),
+          post_text: buildFallbackPost(campaign, network),
+          subreddits: suggestFallbackSubreddits(campaign),
+          network,
+          style,
+          model: 'template-fallback',
+        });
+      }
       return jsonResponse({
         post_text: buildFallbackPost(campaign, network),
         network,

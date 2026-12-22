@@ -1334,17 +1334,106 @@ select {
   }
 }
 
+.draft-title-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.draft-title-label {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--ink-soft);
+}
+
+.draft-title-input {
+  width: 100%;
+  border: none;
+  background: transparent;
+  color: var(--ink);
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.35;
+  outline: none;
+  padding: 0;
+}
+
 .draft-textarea {
   width: 100%;
-  min-height: 118px;
+  min-height: 104px;
   resize: none;
   border: none;
   background: transparent;
   color: var(--ink);
-  font-size: 16.5px;
+  font-size: 16px;
   line-height: 1.5;
   outline: none;
   padding: 0;
+}
+
+.reddit-subs-wrap {
+  width: 100%;
+  margin-top: 6px;
+  padding: 12px 14px;
+  border-radius: var(--r-md);
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.reddit-subs-label {
+  font-size: 11.5px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--ink-soft);
+}
+
+.reddit-subs-grid {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 7px;
+  width: 100%;
+}
+
+.sub-pill {
+  border: 1px solid var(--border-strong);
+  background: var(--surface-2);
+  color: var(--ink);
+  border-radius: var(--r-pill);
+  padding: 7px 13px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background-color var(--duration-quick) var(--ease-out),
+    border-color var(--duration-quick) var(--ease-out),
+    color var(--duration-quick) var(--ease-out),
+    transform var(--press-dur) var(--press-ease);
+}
+
+.sub-pill.is-selected {
+  background: rgba(249, 115, 22, 0.18);
+  border-color: rgba(255, 107, 53, 0.72);
+  color: #ffb191;
+}
+
+.sub-pill:active {
+  transform: scale(0.95);
+}
+
+.reddit-sub-why {
+  font-size: 12.5px;
+  color: var(--ink-muted);
+  min-height: 18px;
 }
 
 .draft-card-foot {

@@ -483,6 +483,16 @@
                   <span class="t-shimmer" id="ai-loading-text" data-text="Writing your post...">Writing your post...</span>
                 </div>
 
+                <div class="draft-title-wrap hidden" id="ai-title-wrap">
+                  <span class="draft-title-label">Title</span>
+                  <input
+                    id="ai-draft-title"
+                    type="text"
+                    class="draft-title-input"
+                    aria-label="Reddit post title"
+                  />
+                </div>
+
                 <textarea
                   id="ai-draft-text"
                   class="draft-textarea hidden"
@@ -513,6 +523,12 @@
               <div class="flow-step-kicker mono" id="f2-kicker">STEP 2 OF 3</div>
               <h2 class="flow-heading" id="f2-heading">Post it now</h2>
               <p class="flow-sub" id="f2-sub">Paste the post in your app and publish it publicly.</p>
+
+              <div class="reddit-subs-wrap hidden" id="reddit-subs-wrap">
+                <div class="reddit-subs-label">Best communities for this post</div>
+                <div class="reddit-subs-grid" id="reddit-subs-list"></div>
+                <div class="reddit-sub-why" id="reddit-sub-why"></div>
+              </div>
             </div>
 
             <div class="flow-footer">

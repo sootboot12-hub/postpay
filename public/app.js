@@ -37,7 +37,7 @@ const NETWORK_POST_HINT = {
   x: 'Tap below — your post is already filled in.',
   threads: 'Tap below — your post is already filled in.',
   telegram: 'Tap below to open Telegram and share your post.',
-  reddit: 'Open Reddit, paste your post, and hit Post.',
+  reddit: 'Pick a community below — title & post are pre-filled.',
   instagram: 'Open Instagram, paste the caption, and share.',
   linkedin: 'Open LinkedIn, paste your post, and publish.',
   facebook: 'Open Facebook, paste your post, and publish.',
@@ -59,6 +59,9 @@ const state = {
   flowStep: 1, // 1: Copy | 2: Open App | 3: Paste Link | 4: UPI | 5: Success
   flowAppOpened: false,
   flowDraftReady: false,
+  flowDraftTitle: '',
+  flowSubreddits: [],
+  flowSelectedSubreddit: '',
   flowDuplicateErr: '',
   flowLastSubmitted: null,
   aiVariation: 0,
@@ -90,7 +93,7 @@ const state = {
 
 // ---------------- Draft Cache ----------------
 
-const DRAFT_CACHE_KEY = 'postpay_ai_drafts_v1';
+const DRAFT_CACHE_KEY = 'postpay_ai_drafts_v2';
 
 function readDraftCache() {
   try {
@@ -131,11 +134,13 @@ function getCachedDraft(camp, networkId) {
   return entry;
 }
 
-function saveCachedDraft(camp, networkId, { post_text }) {
+function saveCachedDraft(camp, networkId, { post_text, title = '', subreddits = [] }) {
   if (!camp || !networkId) return;
   const cache = readDraftCache();
   cache[getDraftCacheKey(camp.id, networkId)] = {
     post_text,
+    title: String(title || '').trim(),
+    subreddits: Array.isArray(subreddits) ? subreddits : [],
     fp: getCampaignFingerprint(camp),
     used: false,
     ts: Date.now(),
@@ -201,9 +206,11 @@ function socialIconHtml(netId, extraClass = '') {
   return `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true" focusable="false"${styleAttr}><path fill="currentColor" d="${net.svgPath}" /></svg>`;
 }
 
-function buildOpenSocialAppUrl(networkId, postText, targetUrl) {
+function buildOpenSocialAppUrl(networkId, postText, targetUrl, opts = {}) {
   const text = String(postText || '').trim();
   const url = String(targetUrl || '').trim();
+  const title = String(opts.title || '').trim();
+  const subRaw = String(opts.subreddit || '').trim().replace(/^\/+/, '').replace(/^r\//i, '');
   switch (networkId) {
     case 'x':
       return text
@@ -217,8 +224,15 @@ function buildOpenSocialAppUrl(networkId, postText, targetUrl) {
       return url
         ? `https://t.me/share/url?url=${encodeURIComponent(url)}&text=${encodeURIComponent(text)}`
         : 'https://t.me/';
-    case 'reddit':
-      return 'https://www.reddit.com/submit';
+    case 'reddit': {
+      const base = subRaw
+        ? `https://www.reddit.com/r/${encodeURIComponent(subRaw)}/submit`
+        : 'https://www.reddit.com/submit';
+      const params = new URLSearchParams({ type: 'TEXT' });
+      if (title) params.set('title', title);
+      if (text) params.set('text', text);
+      return `${base}?${params.toString()}`;
+    }
     case 'linkedin':
       return 'https://www.linkedin.com/feed/?shareActive=true';
     case 'facebook':
@@ -853,6 +867,9 @@ function openJobFlow(campaignId, networkId) {
   state.flowStep = 1;
   state.flowAppOpened = false;
   state.flowDraftReady = false;
+  state.flowDraftTitle = '';
+  state.flowSubreddits = [];
+  state.flowSelectedSubreddit = '';
   state.flowDuplicateErr = '';
   state.flowLastSubmitted = null;
 
@@ -953,27 +970,66 @@ function renderFlowContext() {
   updateStep3Button();
 }
 
+function renderRedditSubreddits() {
+  const wrap = document.getElementById('reddit-subs-wrap');
+  const list = document.getElementById('reddit-subs-list');
+  const whyEl = document.getElementById('reddit-sub-why');
+  if (!wrap || !list || !whyEl) return;
+
+  const isReddit = state.flowNetworkId === 'reddit';
+  const subs = Array.isArray(state.flowSubreddits) ? state.flowSubreddits : [];
+  if (!isReddit || subs.length === 0) {
+    wrap.classList.add('hidden');
+    return;
+  }
+
+  if (!state.flowSelectedSubreddit || !subs.some((s) => s.name === state.flowSelectedSubreddit)) {
+    state.flowSelectedSubreddit = subs[0].name;
+  }
+
+  wrap.classList.remove('hidden');
+  list.innerHTML = subs
+    .map((s) => {
+      const sel = s.name === state.flowSelectedSubreddit;
+      return `<button type="button" class="sub-pill mono ${sel ? 'is-selected' : ''}" data-pick-sub="${escapeHtml(s.name)}">${escapeHtml(s.name)}</button>`;
+    })
+    .join('');
+
+  const active = subs.find((s) => s.name === state.flowSelectedSubreddit) || subs[0];
+  whyEl.textContent = active?.why ? `${active.name} — ${active.why}` : '';
+}
+
 function syncStep2Buttons() {
   const camp = state.campaigns.find((c) => c.id === state.flowCampaignId);
   const net = NETWORK_MAP[state.flowNetworkId];
   const netName = net ? net.headlineName || net.name : 'app';
   const draftText = document.getElementById('ai-draft-text')?.value?.trim() || '';
-  const openUrl = buildOpenSocialAppUrl(state.flowNetworkId, draftText, camp?.target_url || '');
+  const draftTitle = document.getElementById('ai-draft-title')?.value?.trim() || state.flowDraftTitle || '';
+  const selectedSub = state.flowNetworkId === 'reddit' ? state.flowSelectedSubreddit : '';
+  const openUrl = buildOpenSocialAppUrl(state.flowNetworkId, draftText, camp?.target_url || '', {
+    title: draftTitle,
+    subreddit: selectedSub,
+  });
+
+  renderRedditSubreddits();
 
   const openBtn = document.getElementById('btn-open-social-app');
   const nextBtn = document.getElementById('btn-step2-next');
   const altBtn = document.getElementById('btn-step2-alt');
+  const destLabel = selectedSub ? selectedSub : netName;
 
   if (openBtn) {
     openBtn.href = openUrl;
-    openBtn.innerHTML = `${socialIconHtml(state.flowNetworkId)}<span>Open ${escapeHtml(netName)} ↗</span>`;
+    openBtn.innerHTML = `${socialIconHtml(state.flowNetworkId)}<span>${selectedSub ? `Post in ${escapeHtml(selectedSub)}` : `Open ${escapeHtml(netName)}`} ↗</span>`;
     openBtn.classList.toggle('hidden', state.flowAppOpened);
   }
   if (nextBtn) {
     nextBtn.classList.toggle('hidden', !state.flowAppOpened);
   }
   if (altBtn) {
-    altBtn.textContent = state.flowAppOpened ? `Open ${netName} again ↗` : 'Already posted? Next →';
+    altBtn.textContent = state.flowAppOpened
+      ? `Open ${destLabel} again ↗`
+      : 'Already posted? Next →';
   }
 }
 
@@ -1042,12 +1098,24 @@ async function loadOrGenerateDraft() {
   const netName = net.headlineName || net.name;
   const loadingEl = document.getElementById('ai-loading');
   const loadingText = document.getElementById('ai-loading-text');
+  const titleWrap = document.getElementById('ai-title-wrap');
+  const titleInput = document.getElementById('ai-draft-title');
   const textarea = document.getElementById('ai-draft-text');
   const copyBtn = document.getElementById('btn-copy-ai-post');
 
-  const showDraft = (text) => {
+  const showDraft = ({ post_text, title = '', subreddits = [] }) => {
     state.flowDraftReady = true;
-    textarea.value = text;
+    state.flowDraftTitle = String(title || '').trim();
+    state.flowSubreddits = Array.isArray(subreddits) ? subreddits : [];
+    state.flowSelectedSubreddit = state.flowSubreddits[0]?.name || '';
+
+    const showTitle = networkId === 'reddit' && Boolean(state.flowDraftTitle);
+    if (titleWrap && titleInput) {
+      titleInput.value = state.flowDraftTitle;
+      titleWrap.classList.toggle('hidden', !showTitle);
+    }
+
+    textarea.value = post_text;
     loadingEl.classList.add('hidden');
     textarea.classList.remove('hidden');
     copyBtn.disabled = false;
@@ -1059,22 +1127,26 @@ async function loadOrGenerateDraft() {
   const cached = getCachedDraft(camp, networkId);
   if (cached && !cached.used && cached.post_text) {
     state.aiRequestSeq += 1;
-    showDraft(cached.post_text);
+    showDraft(cached);
     return;
   }
 
   const seq = ++state.aiRequestSeq;
   state.aiVariation += 1;
   state.flowDraftReady = false;
+  state.flowDraftTitle = '';
+  state.flowSubreddits = [];
+  state.flowSelectedSubreddit = '';
 
-  const msg = `Writing your ${netName} post...`;
+  const msg = networkId === 'reddit' ? 'Writing post & finding communities...' : `Writing your ${netName} post...`;
   loadingText.textContent = msg;
   loadingText.dataset.text = msg;
   loadingEl.classList.remove('hidden');
+  titleWrap?.classList.add('hidden');
   textarea.classList.add('hidden');
   copyBtn.disabled = true;
   copyBtn.classList.remove('btn-copied');
-  copyBtn.textContent = 'Writing your post...';
+  copyBtn.textContent = networkId === 'reddit' ? 'Finding communities...' : 'Writing your post...';
 
   try {
     const res = await store.generatePost({
@@ -1085,12 +1157,22 @@ async function loadOrGenerateDraft() {
     });
     if (seq !== state.aiRequestSeq) return;
     saveCachedDraft(camp, networkId, res);
-    showDraft(res.post_text);
+    showDraft(res);
   } catch {
     if (seq !== state.aiRequestSeq) return;
-    // Never leave the user stranded — clean plain fallback draft
     const fallback = `${camp.title} — ${camp.target_url}`;
-    showDraft(fallback);
+    showDraft({
+      post_text: fallback,
+      title: networkId === 'reddit' ? camp.title : '',
+      subreddits:
+        networkId === 'reddit'
+          ? [
+              { name: 'r/InternetIsBeautiful', why: 'cool free web tools' },
+              { name: 'r/indiasocial', why: 'casual everyday crowd' },
+              { name: 'r/SideProject', why: 'new indie tools' },
+            ]
+          : [],
+    });
   }
 }
 
@@ -2065,6 +2147,16 @@ function wireEvents() {
   });
 
   document.getElementById('ai-draft-text')?.addEventListener('input', syncStep2Buttons);
+  document.getElementById('ai-draft-title')?.addEventListener('input', () => {
+    state.flowDraftTitle = document.getElementById('ai-draft-title')?.value?.trim() || '';
+    syncStep2Buttons();
+  });
+  document.getElementById('reddit-subs-list')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-pick-sub]');
+    if (!btn) return;
+    state.flowSelectedSubreddit = btn.dataset.pickSub;
+    syncStep2Buttons();
+  });
 
   document.getElementById('btn-premium-redraft')?.addEventListener('click', () => {
     if (!state.profile?.is_premium || !state.flowNetworkId) return;
