@@ -1011,7 +1011,7 @@ export class PostPayStore {
     return sub;
   }
 
-  async generatePost({ campaign_id, network, style = 'casual', variation = 1 }) {
+  async generatePost({ campaign_id, network, style = 'random', variation = 1 }) {
     if (!campaign_id) throw new Error('Choose an offer first.');
     const cleanNet = String(network || 'instagram').trim().toLowerCase();
 

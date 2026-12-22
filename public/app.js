@@ -18,9 +18,8 @@ const state = {
   editingUpi: false,
   sheetCampaignId: '',
   sheetNetworkId: '',
-  aiTone: 'casual',
   aiVariation: 0,
-  aiLoading: false,
+  aiRequestSeq: 0,
   selectedAdvNetworks: {
     instagram: 120,
     x: 65,
@@ -366,7 +365,6 @@ function renderPosterEarnings() {
 function openSubmitSheet(campaignId, preferredNetworkId = '') {
   const camp = state.campaigns.find((c) => c.id === campaignId);
   if (!camp) return;
-  const isNewCampaign = state.sheetCampaignId !== camp.id;
   state.sheetCampaignId = camp.id;
   const availableNets = Object.keys(camp.networks || {});
   state.sheetNetworkId =
@@ -374,21 +372,64 @@ function openSubmitSheet(campaignId, preferredNetworkId = '') {
       ? preferredNetworkId
       : availableNets[0] || '';
 
-  if (isNewCampaign) {
-    state.aiVariation = 0;
-    document.getElementById('ai-draft-text').value = '';
-    document.getElementById('ai-draft-wrap').classList.add('hidden');
-  }
-
   renderSubmitSheet();
   document.getElementById('submit-sheet').classList.remove('hidden');
   document.body.style.overflow = 'hidden';
+
+  if (state.sheetNetworkId) {
+    autoGeneratePostForCurrentNetwork();
+  }
 }
 
 function closeSubmitSheet() {
   state.sheetCampaignId = '';
+  state.aiRequestSeq += 1; // cancel any in-flight generation display
   document.getElementById('submit-sheet').classList.add('hidden');
   document.body.style.overflow = '';
+}
+
+async function autoGeneratePostForCurrentNetwork() {
+  const campaignId = state.sheetCampaignId;
+  const networkId = state.sheetNetworkId;
+  if (!campaignId || !networkId) return;
+
+  const seq = ++state.aiRequestSeq;
+  state.aiVariation += 1;
+  const netName = NETWORK_MAP[networkId]?.name || networkId;
+
+  const labelEl = document.getElementById('ai-box-label');
+  const flavorEl = document.getElementById('ai-flavor-pill');
+  const loadingEl = document.getElementById('ai-loading');
+  const loadingTextEl = document.getElementById('ai-loading-text');
+  const draftWrap = document.getElementById('ai-draft-wrap');
+  const draftText = document.getElementById('ai-draft-text');
+
+  labelEl.textContent = `✨ Ready-to-post for ${netName}`;
+  flavorEl.classList.add('hidden');
+  loadingTextEl.textContent = `Writing a fresh ${netName} post...`;
+  loadingEl.classList.remove('hidden');
+  draftWrap.classList.add('hidden');
+
+  try {
+    const res = await store.generatePost({
+      campaign_id: campaignId,
+      network: networkId,
+      style: 'random',
+      variation: state.aiVariation,
+    });
+    if (seq !== state.aiRequestSeq) return; // user switched network or closed sheet
+    draftText.value = res.post_text;
+    if (res.style) {
+      flavorEl.textContent = `${res.style} vibe`;
+      flavorEl.classList.remove('hidden');
+    }
+    loadingEl.classList.add('hidden');
+    draftWrap.classList.remove('hidden');
+  } catch (err) {
+    if (seq !== state.aiRequestSeq) return;
+    loadingEl.classList.add('hidden');
+    showToast(err.message || 'Could not auto-write post — you can still copy the link above.', 'warn');
+  }
 }
 
 function renderSubmitSheet() {
@@ -435,13 +476,9 @@ function renderSubmitSheet() {
 
   const activeNet = NETWORK_MAP[state.sheetNetworkId];
   const postInput = document.getElementById('poster-post-url');
-  if (activeNet) postInput.placeholder = activeNet.placeholder;
-
-  const genBtn = document.getElementById('btn-generate-post');
-  if (!state.aiLoading) {
-    genBtn.textContent = activeNet
-      ? `✨ Generate Unique ${activeNet.name} Post`
-      : '✨ Generate Post for Me';
+  if (activeNet) {
+    postInput.placeholder = activeNet.placeholder;
+    document.getElementById('ai-box-label').textContent = `✨ Ready-to-post for ${activeNet.name}`;
   }
 
   const rate = Number(camp.networks?.[state.sheetNetworkId] || 0);
@@ -862,45 +899,6 @@ function wireEvents() {
     if (url) copyText(url, 'Advertiser link copied!');
   });
 
-  async function runGeneratePost() {
-    if (state.aiLoading || !state.sheetCampaignId) return;
-    const genBtn = document.getElementById('btn-generate-post');
-    const regenBtn = document.getElementById('btn-regen-post');
-    state.aiLoading = true;
-    state.aiVariation += 1;
-    genBtn.disabled = true;
-    regenBtn.disabled = true;
-    genBtn.textContent = '✨ Writing a fresh post...';
-
-    try {
-      const res = await store.generatePost({
-        campaign_id: state.sheetCampaignId,
-        network: state.sheetNetworkId || 'instagram',
-        style: state.aiTone,
-        variation: state.aiVariation,
-      });
-      document.getElementById('ai-draft-text').value = res.post_text;
-      document.getElementById('ai-draft-wrap').classList.remove('hidden');
-      showToast('Fresh post ready! Tap Copy Post and share it.');
-    } catch (err) {
-      showToast(err.message || 'Could not generate post', 'error');
-    } finally {
-      state.aiLoading = false;
-      genBtn.disabled = false;
-      regenBtn.disabled = false;
-      renderSubmitSheet();
-    }
-  }
-
-  document.getElementById('ai-tone-chips').addEventListener('click', (e) => {
-    const chip = e.target.closest('[data-ai-tone]');
-    if (!chip) return;
-    state.aiTone = chip.dataset.aiTone;
-    document.querySelectorAll('#ai-tone-chips .chip').forEach((c) => c.classList.toggle('active', c === chip));
-  });
-
-  document.getElementById('btn-generate-post').addEventListener('click', runGeneratePost);
-  document.getElementById('btn-regen-post').addEventListener('click', runGeneratePost);
   document.getElementById('btn-copy-ai-post').addEventListener('click', () => {
     const text = document.getElementById('ai-draft-text').value.trim();
     if (text) copyText(text, 'Post copied — paste it into your social app!');
@@ -912,6 +910,7 @@ function wireEvents() {
     state.sheetNetworkId = btn.dataset.sheetNet;
     renderSubmitSheet();
     updateUrlHint();
+    autoGeneratePostForCurrentNetwork();
   });
 
   function updateUrlHint() {

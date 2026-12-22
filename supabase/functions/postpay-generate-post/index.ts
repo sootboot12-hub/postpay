@@ -38,11 +38,16 @@ const ANGLES = [
 ];
 
 const STYLE_NOTES: Record<string, string> = {
-  casual: 'Tone: natural, everyday, friendly, human (not corporate).',
-  short: 'Tone: ultra-concise, snappy, straight to the point (2-3 short lines max).',
-  catchy: 'Tone: energetic, engaging hook, high scroll-stop appeal.',
-  pro: 'Tone: crisp, credible, clean professional voice.',
+  casual: 'Flavor: casual, natural, everyday friend-to-friend recommendation.',
+  short: 'Flavor: ultra-short and punchy (2-3 crisp lines max).',
+  catchy: 'Flavor: energetic, scroll-stopping hook with genuine excitement.',
+  story: 'Flavor: mini personal story ("tried this today and honestly...").',
+  witty: 'Flavor: light, clever, slightly playful tone without trying too hard.',
+  honest: 'Flavor: grounded, no-fluff honest mini-review vibe.',
+  question: 'Flavor: starts with an engaging relatable question to spark replies.',
+  pro: 'Flavor: clean, sharp, credible recommendation.',
 };
+const STYLE_KEYS = Object.keys(STYLE_NOTES);
 
 function jsonResponse(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -109,9 +114,13 @@ Deno.serve(async (req: Request) => {
     const body = await req.json();
     const campaignId = String(body?.campaign_id || '').trim();
     const network = String(body?.network || 'instagram').trim().toLowerCase();
-    const style = String(body?.style || 'casual').trim().toLowerCase();
+    const requestedStyle = String(body?.style || 'random').trim().toLowerCase();
+    const style =
+      requestedStyle === 'random' || !STYLE_NOTES[requestedStyle]
+        ? STYLE_KEYS[Math.floor(Math.random() * STYLE_KEYS.length)]
+        : requestedStyle;
     const posterKey = String(body?.poster_key || '').trim();
-    const variation = Number(body?.variation || 1);
+    const variation = Number(body?.variation || Math.floor(Math.random() * 10000) + 1);
 
     if (!campaignId) {
       return jsonResponse({ error: 'campaign_id is required.' }, 400);
@@ -132,11 +141,7 @@ Deno.serve(async (req: Request) => {
       return jsonResponse({ error: 'Campaign is not currently active.' }, 400);
     }
 
-    const angleIdx =
-      Math.abs(
-        [...`${posterKey}:${variation}:${Date.now()}`].reduce((acc, ch) => acc * 31 + ch.charCodeAt(0), 7)
-      ) % ANGLES.length;
-    const angle = ANGLES[angleIdx];
+    const angle = ANGLES[Math.floor(Math.random() * ANGLES.length)];
     const netGuide = NETWORK_GUIDELINES[network] || NETWORK_GUIDELINES.instagram;
     const styleNote = STYLE_NOTES[style] || STYLE_NOTES.casual;
 

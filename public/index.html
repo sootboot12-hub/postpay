@@ -379,34 +379,25 @@
 
         <div class="ai-box" id="ai-gen-box">
           <div class="ai-head">
-            <div>
-              <span class="tiny-label text-emerald">✨ Instant Post Writer</span>
-              <p class="field-hint">Generate a unique post for your account — ready to paste.</p>
-            </div>
+            <span class="tiny-label text-emerald" id="ai-box-label">✨ Your post for Instagram</span>
+            <span class="flavor-pill hidden" id="ai-flavor-pill"></span>
           </div>
 
-          <div class="scroll-chips ai-tone-row" id="ai-tone-chips" aria-label="Post tone">
-            <button type="button" class="chip active" data-ai-tone="casual">Casual</button>
-            <button type="button" class="chip" data-ai-tone="short">Short</button>
-            <button type="button" class="chip" data-ai-tone="catchy">Catchy</button>
-            <button type="button" class="chip" data-ai-tone="pro">Pro</button>
+          <div class="ai-loading hidden" id="ai-loading">
+            <span class="spinner" aria-hidden="true"></span>
+            <span id="ai-loading-text">Writing a unique post for you...</span>
           </div>
-
-          <button type="button" class="btn btn-outline btn-block" id="btn-generate-post">
-            ✨ Generate Post for Me
-          </button>
 
           <div class="ai-draft-wrap hidden" id="ai-draft-wrap">
             <textarea
               id="ai-draft-text"
               class="ai-draft-area"
-              rows="5"
+              rows="4"
               aria-label="Generated social media post"
             ></textarea>
-            <div class="ai-actions">
-              <button type="button" class="btn btn-sm btn-primary" id="btn-copy-ai-post">Copy Post</button>
-              <button type="button" class="btn btn-sm btn-ghost" id="btn-regen-post">↻ New Version</button>
-            </div>
+            <button type="button" class="btn btn-sm btn-primary btn-block" id="btn-copy-ai-post">
+              Copy Post
+            </button>
           </div>
         </div>
 

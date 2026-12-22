@@ -1175,15 +1175,48 @@ textarea {
 
 .ai-head {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 8px;
 }
 
-.ai-tone-row .chip {
-  padding: 5px 11px;
-  min-height: 30px;
-  font-size: 12px;
+.flavor-pill {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: capitalize;
+  color: var(--ink-muted);
+  background: var(--surface-alt);
+  border-radius: 999px;
+  padding: 2px 9px;
+}
+
+.ai-loading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 12px;
+  border-radius: var(--radius-sm);
+  background: #fff;
+  border: 1px dashed var(--border-strong);
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ink-muted);
+}
+
+.spinner {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 2.5px solid var(--emerald-soft);
+  border-top-color: var(--emerald);
+  animation: spin 0.7s linear infinite;
+  flex-shrink: 0;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 .ai-draft-wrap {
@@ -1193,19 +1226,10 @@ textarea {
 }
 
 .ai-draft-area {
-  min-height: 112px;
+  min-height: 104px;
   font-size: 15px !important;
   line-height: 1.45;
   background: #fff;
-}
-
-.ai-actions {
-  display: flex;
-  gap: 8px;
-}
-
-.ai-actions .btn {
-  flex: 1;
 }
 
 .prompt-tag {
