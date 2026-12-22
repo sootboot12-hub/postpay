@@ -1,0 +1,627 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PostPay — Social Post-to-Earn Exchange (UPI + Supabase)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Space+Grotesk:wght@600;700&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="topbar-inner">
+        <div class="brand">
+          <div class="brand-mark" aria-hidden="true">₹</div>
+          <div class="brand-text">
+            <span class="brand-name">PostPay</span>
+            <span class="brand-sub">Social Post Payout Exchange</span>
+          </div>
+        </div>
+
+        <nav class="role-switcher" aria-label="Primary sections">
+          <button
+            type="button"
+            class="role-tab active"
+            data-section="advertisers"
+            id="tab-advertisers"
+          >
+            <span class="tab-dot advertiser-dot"></span>
+            Advertisers
+          </button>
+          <button
+            type="button"
+            class="role-tab"
+            data-section="posters"
+            id="tab-posters"
+          >
+            <span class="tab-dot poster-dot"></span>
+            Posters (Earn)
+          </button>
+        </nav>
+
+        <div class="topbar-actions">
+          <button type="button" class="sb-pill" id="btn-open-supabase">
+            <span class="sb-dot" id="sb-status-dot"></span>
+            <span id="sb-status-label">Connect Supabase</span>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Schema / Setup Notice Banner (shown only when connected to Supabase without schema tables) -->
+    <div class="banner banner-warning hidden" id="schema-banner" role="alert">
+      <div class="banner-inner">
+        <div>
+          <strong>Supabase Connected — One Quick Step Left:</strong>
+          <span id="schema-banner-text">Run <code>supabase/schema.sql</code> in your Supabase SQL Editor to create the tables &amp; payout RPCs.</span>
+        </div>
+        <div class="banner-actions">
+          <button type="button" class="btn btn-sm btn-primary" id="btn-banner-copy-sql">Copy schema.sql</button>
+          <button type="button" class="btn btn-sm btn-ghost" id="btn-banner-recheck">Re-check</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Compact Exchange Overview Strip -->
+    <section class="exchange-strip" aria-label="Platform overview">
+      <div class="exchange-strip-inner">
+        <div class="hero-copy">
+          <h1 id="section-heading">Launch social post campaigns with fixed per-network payouts.</h1>
+          <p id="section-subtitle">
+            Set your target link, choose preferred social networks, assign each network's per-post ₹ payout, and pay verified posters directly via UPI.
+          </p>
+        </div>
+        <div class="metrics-bar">
+          <div class="metric-tile">
+            <span class="metric-label">Active Campaigns</span>
+            <strong class="metric-value mono" id="metric-campaigns">0</strong>
+          </div>
+          <div class="metric-tile">
+            <span class="metric-label">Live Budget Pool</span>
+            <strong class="metric-value mono" id="metric-pool">₹0</strong>
+          </div>
+          <div class="metric-tile">
+            <span class="metric-label">Top Post Rate</span>
+            <strong class="metric-value mono" id="metric-top-rate">₹0</strong>
+          </div>
+          <div class="metric-tile">
+            <span class="metric-label">Paid via UPI</span>
+            <strong class="metric-value mono text-emerald" id="metric-paid">₹0</strong>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <main class="main-content">
+      <!-- ===================================================================
+           SECTION 1: ADVERTISERS
+      ==================================================================== -->
+      <section id="section-advertisers" class="workspace-section">
+        <div class="grid-advertisers">
+          <!-- Left: Advertiser Campaign Builder Form -->
+          <div class="card card-sticky">
+            <div class="card-header">
+              <div>
+                <span class="eyebrow eyebrow-navy">Advertiser Desk</span>
+                <h2>Create Campaign &amp; Rate Card</h2>
+              </div>
+            </div>
+
+            <form id="advertiser-form" class="form-stack" novalidate>
+              <div class="field-row-2">
+                <div class="field">
+                  <label for="adv-name">Brand / Advertiser Name</label>
+                  <input
+                    id="adv-name"
+                    name="advertiser_name"
+                    type="text"
+                    required
+                    placeholder="e.g. Kova Brew Co."
+                    autocomplete="organization"
+                  />
+                </div>
+                <div class="field">
+                  <label for="adv-title">Campaign Title</label>
+                  <input
+                    id="adv-title"
+                    name="title"
+                    type="text"
+                    required
+                    placeholder="e.g. Cold Brew Launch Drop"
+                  />
+                </div>
+              </div>
+
+              <div class="field">
+                <label for="adv-url">Link You Want to Advertise</label>
+                <input
+                  id="adv-url"
+                  name="target_url"
+                  type="url"
+                  required
+                  placeholder="https://yourbrand.in/offer"
+                />
+                <span class="field-hint">Posters will copy and include this link in their social posts.</span>
+              </div>
+
+              <div class="field">
+                <label for="adv-brief">Posting Instructions / Caption Notes <span class="optional">(optional)</span></label>
+                <textarea
+                  id="adv-brief"
+                  name="brief"
+                  rows="2"
+                  placeholder="Mention key offer, hashtags, or posting rules (e.g. keep public for 48h)..."
+                ></textarea>
+              </div>
+
+              <!-- Preferred Social Networks + Individual Per-Post Payout -->
+              <div class="field">
+                <div class="label-row">
+                  <label>Preferred Social Networks &amp; Pay Per Post (₹)</label>
+                  <div class="inline-links">
+                    <button type="button" class="link-btn" id="btn-nets-popular">Popular</button>
+                    <button type="button" class="link-btn" id="btn-nets-all">All</button>
+                    <button type="button" class="link-btn" id="btn-nets-clear">Clear</button>
+                  </div>
+                </div>
+                <p class="field-hint">Select networks and set how much you pay for each verified post on each network.</p>
+                <div class="network-rate-grid" id="adv-network-grid">
+                  <!-- Populated dynamically from SOCIAL_NETWORKS -->
+                </div>
+              </div>
+
+              <!-- Total Campaign Budget -->
+              <div class="field">
+                <div class="label-row">
+                  <label for="adv-budget">Total Campaign Budget (₹ INR)</label>
+                  <div class="chip-row">
+                    <button type="button" class="preset-chip" data-budget="2500">₹2.5k</button>
+                    <button type="button" class="preset-chip" data-budget="5000">₹5k</button>
+                    <button type="button" class="preset-chip" data-budget="10000">₹10k</button>
+                    <button type="button" class="preset-chip" data-budget="25000">₹25k</button>
+                  </div>
+                </div>
+                <div class="input-prefix-wrap">
+                  <span class="input-prefix mono">₹</span>
+                  <input
+                    id="adv-budget"
+                    name="total_budget"
+                    type="number"
+                    min="10"
+                    step="1"
+                    required
+                    value="5000"
+                    class="mono"
+                    placeholder="5000"
+                  />
+                </div>
+              </div>
+
+              <!-- Live Budget Estimator -->
+              <div class="budget-summary" id="adv-budget-summary">
+                <div class="budget-summary-row">
+                  <span>Selected Networks</span>
+                  <strong class="mono" id="summary-net-count">0</strong>
+                </div>
+                <div class="budget-summary-row">
+                  <span>Payout Range / Post</span>
+                  <strong class="mono" id="summary-rate-range">—</strong>
+                </div>
+                <div class="budget-summary-row">
+                  <span>Estimated Posts Funded</span>
+                  <strong class="mono text-emerald" id="summary-est-posts">—</strong>
+                </div>
+                <div class="budget-warning hidden" id="summary-warning"></div>
+              </div>
+
+              <button type="submit" class="btn btn-navy btn-lg btn-block" id="btn-create-campaign">
+                Publish Advertising Campaign
+              </button>
+            </form>
+          </div>
+
+          <!-- Right: Live Campaigns + Poster Submissions & Payout Queue -->
+          <div class="stack-lg">
+            <div class="card">
+              <div class="card-header wrap">
+                <div class="subtabs" role="tablist">
+                  <button
+                    type="button"
+                    class="subtab active"
+                    data-adv-tab="campaigns"
+                    id="adv-subtab-campaigns"
+                  >
+                    Active Campaigns <span class="badge-count" id="count-adv-campaigns">0</span>
+                  </button>
+                  <button
+                    type="button"
+                    class="subtab"
+                    data-adv-tab="submissions"
+                    id="adv-subtab-submissions"
+                  >
+                    Submitted Posts &amp; UPI Payouts
+                    <span class="badge-count badge-amber" id="count-adv-pending">0</span>
+                  </button>
+                </div>
+
+                <div class="header-tools">
+                  <button
+                    type="button"
+                    class="btn btn-sm btn-ghost hidden"
+                    id="btn-seed-supabase"
+                    title="Insert 3 starter campaigns into your Supabase database"
+                  >
+                    + Seed Samples
+                  </button>
+                  <button type="button" class="btn btn-sm btn-ghost" id="btn-refresh-adv">
+                    Refresh
+                  </button>
+                </div>
+              </div>
+
+              <!-- Campaigns Subpanel -->
+              <div id="adv-panel-campaigns" class="panel-body">
+                <div id="adv-campaigns-list" class="campaign-list"></div>
+              </div>
+
+              <!-- Submissions Review & Payout Subpanel -->
+              <div id="adv-panel-submissions" class="panel-body hidden">
+                <div class="filter-bar">
+                  <div class="chip-row" id="adv-sub-filters">
+                    <button type="button" class="filter-pill active" data-status="all">All</button>
+                    <button type="button" class="filter-pill" data-status="pending">Pending</button>
+                    <button type="button" class="filter-pill" data-status="approved">Approved</button>
+                    <button type="button" class="filter-pill" data-status="paid">Paid</button>
+                    <button type="button" class="filter-pill" data-status="rejected">Rejected</button>
+                  </div>
+                </div>
+                <div id="adv-submissions-list" class="submission-list"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===================================================================
+           SECTION 2: POSTERS (EARN VIA UPI)
+      ==================================================================== -->
+      <section id="section-posters" class="workspace-section hidden">
+        <div class="grid-posters">
+          <!-- Left: Choose Advertiser + My Submitted Links Ledger -->
+          <div class="stack-lg">
+            <!-- Choose Advertiser Catalog -->
+            <div class="card">
+              <div class="card-header wrap">
+                <div>
+                  <span class="eyebrow eyebrow-emerald">Step 1 · Pick an Advertiser</span>
+                  <h2>Choose Who You Are Posting For</h2>
+                </div>
+                <div class="catalog-controls">
+                  <input
+                    type="search"
+                    id="poster-search"
+                    class="search-input"
+                    placeholder="Search brand, title, or URL..."
+                  />
+                  <select id="poster-sort" class="select-sm" aria-label="Sort campaigns">
+                    <option value="highest">Highest Payout</option>
+                    <option value="newest">Newest First</option>
+                    <option value="budget">Largest Budget</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="filter-bar">
+                <div class="chip-row" id="poster-network-filters">
+                  <!-- Populated dynamically -->
+                </div>
+              </div>
+
+              <div class="panel-body">
+                <div id="poster-campaigns-grid" class="advertiser-pick-grid"></div>
+              </div>
+            </div>
+
+            <!-- Poster Earnings & Submissions History -->
+            <div class="card">
+              <div class="card-header wrap">
+                <div>
+                  <span class="eyebrow eyebrow-emerald">Earnings Ledger</span>
+                  <h2>My Submitted Posts &amp; UPI Payouts</h2>
+                </div>
+                <div class="mini-ledger-stats">
+                  <div class="mini-stat">
+                    <span>Paid to UPI</span>
+                    <strong class="mono text-emerald" id="poster-stat-paid">₹0</strong>
+                  </div>
+                  <div class="mini-stat">
+                    <span>In Review</span>
+                    <strong class="mono text-amber" id="poster-stat-pending">₹0</strong>
+                  </div>
+                  <div class="mini-stat">
+                    <span>Posts</span>
+                    <strong class="mono" id="poster-stat-count">0</strong>
+                  </div>
+                </div>
+              </div>
+
+              <div class="panel-body">
+                <div id="poster-submissions-list" class="submission-list"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Right: Submit Posted Link + UPI Payout Settings -->
+          <div class="stack-lg poster-sidebar">
+            <!-- Submit Posted Link Card -->
+            <div class="card card-accent-emerald">
+              <div class="card-header">
+                <div>
+                  <span class="eyebrow eyebrow-emerald">Step 2 · Submit Post Proof</span>
+                  <h2>Submit Posted Link</h2>
+                </div>
+              </div>
+
+              <form id="poster-submit-form" class="form-stack" novalidate>
+                <div class="field">
+                  <label for="poster-campaign-select">Working For Advertiser</label>
+                  <select id="poster-campaign-select" name="campaign_id" required>
+                    <option value="">— Select an advertiser campaign —</option>
+                  </select>
+                </div>
+
+                <!-- Target Link Reminder Box -->
+                <div class="target-link-box hidden" id="selected-campaign-brief">
+                  <div class="target-link-top">
+                    <span class="tiny-label">Link to Promote</span>
+                    <button type="button" class="btn btn-xs btn-ghost" id="btn-copy-target-url">
+                      Copy Link
+                    </button>
+                  </div>
+                  <a href="#" target="_blank" rel="noopener noreferrer" class="mono target-url-anchor" id="selected-target-url"></a>
+                  <p class="brief-note" id="selected-brief-text"></p>
+                </div>
+
+                <!-- Choose Allowed Social Network -->
+                <div class="field">
+                  <label>Social Network You Posted On</label>
+                  <div id="poster-network-choices" class="network-choice-pills">
+                    <span class="empty-inline">Select an advertiser above to see eligible networks &amp; payout rates.</span>
+                  </div>
+                </div>
+
+                <!-- Posted Link Input Box -->
+                <div class="field">
+                  <label for="poster-post-url">Your Posted Social Link</label>
+                  <input
+                    id="poster-post-url"
+                    name="post_url"
+                    type="url"
+                    required
+                    placeholder="https://www.instagram.com/reel/..."
+                  />
+                  <span class="field-hint" id="poster-url-hint">
+                    Paste the direct public URL to your published post so the advertiser can verify &amp; release UPI payout.
+                  </span>
+                </div>
+
+                <!-- Payout Destination Preview -->
+                <div class="upi-preview-box" id="poster-upi-preview">
+                  <div>
+                    <span class="tiny-label">UPI Payout Destination</span>
+                    <div id="poster-upi-preview-value" class="mono upi-missing">
+                      Not configured — save your UPI ID below
+                    </div>
+                  </div>
+                  <button type="button" class="link-btn" id="btn-focus-upi">Edit UPI</button>
+                </div>
+
+                <button type="submit" class="btn btn-primary btn-lg btn-block" id="btn-submit-post">
+                  Submit Posted Link
+                </button>
+              </form>
+            </div>
+
+            <!-- UPI Settings Card -->
+            <div class="card" id="upi-settings-card">
+              <div class="card-header">
+                <div>
+                  <span class="eyebrow eyebrow-amber">Payout Settings</span>
+                  <h2>UPI Settings for Receiving Money</h2>
+                </div>
+                <span class="status-pill pill-muted" id="upi-saved-badge">Not Saved</span>
+              </div>
+
+              <form id="upi-form" class="form-stack" novalidate>
+                <div class="field">
+                  <label for="upi-full-name">Account Holder Name</label>
+                  <input
+                    id="upi-full-name"
+                    name="full_name"
+                    type="text"
+                    required
+                    placeholder="e.g. Priya Sharma"
+                    autocomplete="name"
+                  />
+                </div>
+
+                <div class="field">
+                  <label for="upi-id">Your UPI ID (VPA)</label>
+                  <input
+                    id="upi-id"
+                    name="upi_id"
+                    type="text"
+                    required
+                    class="mono"
+                    placeholder="yourname@okicici"
+                    autocomplete="off"
+                    spellcheck="false"
+                  />
+                  <div class="chip-row upi-handle-chips" id="upi-handle-chips">
+                    <button type="button" class="preset-chip" data-handle="@okicici">@okicici</button>
+                    <button type="button" class="preset-chip" data-handle="@okhdfcbank">@okhdfcbank</button>
+                    <button type="button" class="preset-chip" data-handle="@okaxis">@okaxis</button>
+                    <button type="button" class="preset-chip" data-handle="@ybl">@ybl</button>
+                    <button type="button" class="preset-chip" data-handle="@paytm">@paytm</button>
+                    <button type="button" class="preset-chip" data-handle="@ibl">@ibl</button>
+                  </div>
+                </div>
+
+                <div class="field-row-2">
+                  <div class="field">
+                    <label for="upi-app">Preferred UPI App</label>
+                    <select id="upi-app" name="upi_app">
+                      <option value="Google Pay">Google Pay</option>
+                      <option value="PhonePe">PhonePe</option>
+                      <option value="Paytm">Paytm</option>
+                      <option value="BHIM UPI">BHIM UPI</option>
+                      <option value="Amazon Pay">Amazon Pay</option>
+                      <option value="Other UPI App">Other UPI App</option>
+                    </select>
+                  </div>
+                  <div class="field">
+                    <label for="upi-phone">Mobile <span class="optional">(optional)</span></label>
+                    <input
+                      id="upi-phone"
+                      name="phone"
+                      type="tel"
+                      placeholder="+91 98765 43210"
+                      autocomplete="tel"
+                    />
+                  </div>
+                </div>
+
+                <button type="submit" class="btn btn-outline-emerald btn-block" id="btn-save-upi">
+                  Save UPI Payout Settings
+                </button>
+              </form>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <div class="footer-inner">
+        <span>PostPay · Social Post-to-Earn Marketplace · Powered by Supabase &amp; UPI</span>
+        <span class="mono" id="footer-mode-info">Mode: Local Preview</span>
+      </div>
+    </footer>
+  </div>
+
+  <!-- =======================================================================
+       SUPABASE SETUP & AUTH MODAL
+  ======================================================================== -->
+  <div class="modal-backdrop hidden" id="supabase-modal" role="dialog" aria-modal="true" aria-labelledby="sb-modal-title">
+    <div class="modal">
+      <div class="modal-header">
+        <div>
+          <span class="eyebrow eyebrow-emerald">Backend Connection</span>
+          <h2 id="sb-modal-title">Supabase Configuration &amp; Account</h2>
+        </div>
+        <button type="button" class="icon-close" id="btn-close-supabase" aria-label="Close modal">&times;</button>
+      </div>
+
+      <div class="modal-tabs">
+        <button type="button" class="subtab active" data-modal-tab="connect">Project Setup</button>
+        <button type="button" class="subtab" data-modal-tab="auth">Supabase Auth (Optional)</button>
+      </div>
+
+      <!-- Tab 1: Supabase Credentials & SQL Schema -->
+      <div class="modal-body" id="modal-tab-connect">
+        <div class="connection-status-card" id="modal-connection-status"></div>
+
+        <form id="supabase-connect-form" class="form-stack" novalidate>
+          <div class="field">
+            <label for="sb-url">Supabase Project URL</label>
+            <input
+              id="sb-url"
+              type="url"
+              class="mono"
+              placeholder="https://your-project-ref.supabase.co"
+              required
+            />
+          </div>
+          <div class="field">
+            <label for="sb-anon-key">Supabase Anon / Publishable Key</label>
+            <input
+              id="sb-anon-key"
+              type="text"
+              class="mono"
+              placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+              required
+            />
+            <span class="field-hint">
+              Or save these in <code>.env</code> as <code>SUPABASE_URL</code> and <code>SUPABASE_ANON_KEY</code> and restart the server.
+            </span>
+          </div>
+
+          <div class="btn-row">
+            <button type="submit" class="btn btn-primary" id="btn-connect-sb">Connect Supabase</button>
+            <button type="button" class="btn btn-ghost" id="btn-disconnect-sb">Use Preview Mode</button>
+          </div>
+        </form>
+
+        <div class="sql-setup-box">
+          <div class="sql-setup-header">
+            <strong>Database Schema (Run Once in Supabase SQL Editor)</strong>
+            <div class="btn-row-tight">
+              <button type="button" class="btn btn-xs btn-outline-emerald" id="btn-copy-schema">Copy schema.sql</button>
+              <a href="/api/schema.sql" download="postpay-schema.sql" class="btn btn-xs btn-ghost">Download</a>
+            </div>
+          </div>
+          <p class="field-hint">
+            Creates <code>postpay_campaigns</code>, <code>postpay_poster_profiles</code>, and <code>postpay_submissions</code> tables, atomic payout RPC functions (<code>postpay_submit_social_post</code>, <code>postpay_review_submission</code>), RLS policies, and Realtime.
+          </p>
+        </div>
+      </div>
+
+      <!-- Tab 2: Optional Supabase Email Auth -->
+      <div class="modal-body hidden" id="modal-tab-auth">
+        <div id="auth-signed-in-view" class="hidden">
+          <div class="connection-status-card status-ok">
+            <div>
+              <strong>Signed in with Supabase Auth</strong>
+              <p class="mono" id="auth-user-email"></p>
+            </div>
+            <button type="button" class="btn btn-sm btn-ghost" id="btn-sign-out">Sign Out</button>
+          </div>
+          <p class="field-hint">Your advertiser campaigns and poster UPI profile are automatically linked to your Supabase user ID.</p>
+        </div>
+
+        <form id="auth-form" class="form-stack" novalidate>
+          <p class="field-hint">
+            Optional: Sign in or create an account in your connected Supabase project to sync your poster UPI profile across devices.
+          </p>
+          <div class="field">
+            <label for="auth-email">Email Address</label>
+            <input id="auth-email" type="email" required placeholder="you@example.com" autocomplete="email" />
+          </div>
+          <div class="field">
+            <label for="auth-password">Password</label>
+            <input id="auth-password" type="password" required minlength="6" placeholder="At least 6 characters" autocomplete="current-password" />
+          </div>
+          <div class="btn-row">
+            <button type="submit" class="btn btn-primary" data-auth-mode="signin" id="btn-auth-signin">Sign In</button>
+            <button type="button" class="btn btn-outline-emerald" id="btn-auth-signup">Create Account</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Container -->
+  <div class="toast-stack" id="toast-stack" aria-live="polite"></div>
+
+  <!-- Local Supabase JS SDK served by server.js (with CDN fallback on static hosts) -->
+  <script src="/vendor/supabase.js" onerror="var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js';document.head.appendChild(s);"></script>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

@@ -1,0 +1,13 @@
+{
+  "name": "postpay",
+  "version": "1.0.0",
+  "description": "Social post-to-earn marketplace for advertisers and posters with UPI payouts, powered by Supabase.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node server.js"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.49.0"
+  }
+}
