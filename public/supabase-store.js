@@ -232,7 +232,13 @@ const STORAGE_KEYS = {
 };
 
 function isRealSupabaseUser(user) {
-  return Boolean(user && user.id && !user.is_anonymous && user.email);
+  return Boolean(
+    user &&
+      user.id &&
+      !user.is_anonymous &&
+      typeof user.email === 'string' &&
+      user.email.toLowerCase().endsWith(`@${INTERNAL_AUTH_DOMAIN}`)
+  );
 }
 
 export class PostPayStore {
@@ -368,6 +374,9 @@ export class PostPayStore {
     }
 
     const client = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseAnonKey, {
+      db: {
+        schema: 'tunl',
+      },
       auth: {
         persistSession: true,
         autoRefreshToken: true,
@@ -379,11 +388,17 @@ export class PostPayStore {
 
     try {
       const { data } = await client.auth.getSession();
-      const rawUser = data?.session?.user || null;
+      let rawUser = data?.session?.user || null;
       if (rawUser && !isRealSupabaseUser(rawUser)) {
         await client.auth.signOut();
         this.user = null;
       } else {
+        if (rawUser && rawUser.app_metadata?.app !== 'tunl') {
+          try {
+            const { data: refData } = await client.auth.refreshSession();
+            if (refData?.user) rawUser = refData.user;
+          } catch {}
+        }
         this.user = rawUser;
       }
 
@@ -410,10 +425,10 @@ export class PostPayStore {
     if (!this.supabase) return;
     this.disconnectRealtime();
     this.realtimeChannel = this.supabase
-      .channel('postpay-live')
+      .channel('tunl-live')
       .on(
         'postgres_changes',
-        { event: '*', schema: 'public', table: 'postpay_campaigns' },
+        { event: '*', schema: 'tunl', table: 'campaigns' },
         () => this.emitChange('realtime:campaigns')
       )
       .subscribe();
@@ -559,7 +574,7 @@ export class PostPayStore {
   async listCampaigns() {
     if (!this.supabase || !this.ready) return [];
     const { data, error } = await this.supabase
-      .from('postpay_campaigns')
+      .from('campaigns')
       .select(
         'id, advertiser_id, advertiser_name, title, target_url, brief, networks, total_budget, remaining_budget, status, created_at, updated_at'
       )
@@ -578,7 +593,7 @@ export class PostPayStore {
   async listMyCampaigns() {
     if (!this.supabase || !this.ready || !this.isAuthenticated()) return [];
     const { data, error } = await this.supabase
-      .from('postpay_campaigns')
+      .from('campaigns')
       .select('*')
       .eq('advertiser_id', this.user.id)
       .order('created_at', { ascending: false });
@@ -635,7 +650,7 @@ export class PostPayStore {
       status: 'active',
     };
 
-    const { data, error } = await this.supabase.from('postpay_campaigns').insert(row).select().single();
+    const { data, error } = await this.supabase.from('campaigns').insert(row).select().single();
     if (error) throw new Error(error.message);
     this.emitChange('campaigns');
     return {
@@ -681,7 +696,7 @@ export class PostPayStore {
     }
 
     const { data: existing, error: fetchErr } = await this.supabase
-      .from('postpay_campaigns')
+      .from('campaigns')
       .select('*')
       .eq('id', campaignId)
       .eq('advertiser_id', uid)
@@ -702,7 +717,7 @@ export class PostPayStore {
     else if (status === 'active' && remaining_budget < minRate) status = 'completed';
 
     const { data, error } = await this.supabase
-      .from('postpay_campaigns')
+      .from('campaigns')
       .update({
         advertiser_name,
         title,
@@ -733,7 +748,7 @@ export class PostPayStore {
       throw new Error('Invalid campaign status.');
     }
     const { data, error } = await this.supabase
-      .from('postpay_campaigns')
+      .from('campaigns')
       .update({ status })
       .eq('id', campaignId)
       .eq('advertiser_id', uid)
@@ -749,7 +764,7 @@ export class PostPayStore {
   async getPosterProfile() {
     if (!this.supabase || !this.ready || !this.isAuthenticated()) return null;
     const { data, error } = await this.supabase
-      .from('postpay_poster_profiles')
+      .from('poster_profiles')
       .select('*')
       .eq('user_id', this.user.id)
       .maybeSingle();
@@ -781,7 +796,7 @@ export class PostPayStore {
     };
 
     let { data, error } = await this.supabase
-      .from('postpay_poster_profiles')
+      .from('poster_profiles')
       .upsert(record, { onConflict: 'poster_key' })
       .select()
       .single();
@@ -804,7 +819,7 @@ export class PostPayStore {
   async lookupReferralCode(code) {
     const clean = normalizeReferralCode(code);
     if (!clean || clean.length < 4 || !this.supabase || !this.ready) return null;
-    const { data, error } = await this.supabase.rpc('postpay_lookup_referral_code', {
+    const { data, error } = await this.supabase.rpc('lookup_referral_code', {
       p_code: clean,
     });
     if (error) return null;
@@ -816,7 +831,7 @@ export class PostPayStore {
     const clean = normalizeReferralCode(code);
     if (!clean || clean.length < 4) throw new Error('Enter a valid invite code (e.g. PP-XXXXXX).');
 
-    const { data, error } = await this.supabase.rpc('postpay_claim_referral', {
+    const { data, error } = await this.supabase.rpc('claim_referral', {
       p_poster_key: uid,
       p_referral_code: clean,
     });
@@ -829,7 +844,7 @@ export class PostPayStore {
   async getReferralSummary() {
     const empty = { invited_count: 0, earned_amount: 0, paid_amount: 0, pending_amount: 0, earnings: [] };
     if (!this.supabase || !this.ready || !this.isAuthenticated()) return empty;
-    const { data, error } = await this.supabase.rpc('postpay_get_referral_summary', {
+    const { data, error } = await this.supabase.rpc('get_referral_summary', {
       p_poster_key: this.user.id,
     });
     if (error) return empty;
@@ -854,7 +869,7 @@ export class PostPayStore {
       return [];
     }
     const { data, error } = await this.supabase
-      .from('postpay_referral_earnings')
+      .from('referral_earnings')
       .select('*')
       .in('campaign_id', myCampaignIds)
       .order('created_at', { ascending: false })
@@ -869,7 +884,7 @@ export class PostPayStore {
 
   async payReferralEarning(earningId, payoutRef = '') {
     this._requireAuth('Log in as the advertiser to mark referral bonuses paid.');
-    const { data, error } = await this.supabase.rpc('postpay_pay_referral_earning', {
+    const { data, error } = await this.supabase.rpc('pay_referral_earning', {
       p_earning_id: earningId,
       p_payout_ref: String(payoutRef || '').trim(),
     });
@@ -883,8 +898,8 @@ export class PostPayStore {
   async listMySubmissions() {
     if (!this.supabase || !this.ready || !this.isAuthenticated()) return [];
     const { data, error } = await this.supabase
-      .from('postpay_submissions')
-      .select('*, campaign:postpay_campaigns(id, advertiser_name, title, target_url)')
+      .from('submissions')
+      .select('*, campaign:campaigns(id, advertiser_name, title, target_url)')
       .eq('user_id', this.user.id)
       .order('created_at', { ascending: false })
       .limit(100);
@@ -898,7 +913,7 @@ export class PostPayStore {
   async checkDuplicatePostUrl(urlStr) {
     if (!this.supabase || !this.ready || !this.isAuthenticated()) return null;
     if (!isValidHttpUrl(urlStr)) return null;
-    const { data, error } = await this.supabase.rpc('postpay_check_duplicate_post_url', {
+    const { data, error } = await this.supabase.rpc('check_duplicate_post_url', {
       p_url: String(urlStr).trim(),
     });
     if (error || !data) return null;
@@ -911,8 +926,8 @@ export class PostPayStore {
       return [];
     }
     const { data, error } = await this.supabase
-      .from('postpay_submissions')
-      .select('*, campaign:postpay_campaigns(id, advertiser_name, title, target_url)')
+      .from('submissions')
+      .select('*, campaign:campaigns(id, advertiser_name, title, target_url)')
       .in('campaign_id', myCampaignIds)
       .order('created_at', { ascending: false })
       .limit(limit);
@@ -936,7 +951,7 @@ export class PostPayStore {
       throw new Error('Add your name and valid UPI ID before claiming.');
     }
 
-    const { data, error } = await this.supabase.rpc('postpay_submit_social_post', {
+    const { data, error } = await this.supabase.rpc('submit_social_post', {
       p_campaign_id: campaign_id,
       p_poster_key: uid,
       p_poster_name: cleanName,
@@ -960,7 +975,7 @@ export class PostPayStore {
     if (!['approve', 'pay', 'reject'].includes(action)) {
       throw new Error('Invalid review action.');
     }
-    const { data, error } = await this.supabase.rpc('postpay_review_submission', {
+    const { data, error } = await this.supabase.rpc('review_submission', {
       p_submission_id: submissionId,
       p_action: action,
       p_payout_ref: String(payoutRef || '').trim(),

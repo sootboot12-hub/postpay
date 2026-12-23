@@ -357,11 +357,23 @@ Deno.serve(async (req: Request) => {
       return jsonResponse({ error: 'Please log in first.' }, 401);
     }
 
-    const admin = createClient(supabaseUrl, serviceKey);
+    const admin = createClient(supabaseUrl, serviceKey, {
+      db: { schema: 'tunl' },
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
     const { data: userRes, error: userErr } = await admin.auth.getUser(token);
     const authedUser = userRes?.user || null;
-    if (userErr || !authedUser || !authedUser.id || authedUser.is_anonymous || !authedUser.email) {
-      return jsonResponse({ error: 'Please log in with your account first.' }, 401);
+    const isTunlEmail = Boolean(authedUser?.email && authedUser.email.toLowerCase().endsWith('@u.tunl.ac'));
+    if (userErr || !authedUser || !authedUser.id || authedUser.is_anonymous || !isTunlEmail) {
+      return jsonResponse({ error: 'Please log in with your tunl.ac account first.' }, 401);
+    }
+    const { data: tunlAccount } = await admin
+      .from('accounts')
+      .select('status')
+      .eq('user_id', authedUser.id)
+      .maybeSingle();
+    if (!tunlAccount || tunlAccount.status !== 'active') {
+      return jsonResponse({ error: 'Please log in with your tunl.ac account first.' }, 401);
     }
 
     const body = await req.json();
@@ -380,7 +392,7 @@ Deno.serve(async (req: Request) => {
     }
 
     const { data: rows, error: campErr } = await admin
-      .from('postpay_campaigns')
+      .from('campaigns')
       .select('id, advertiser_id, advertiser_name, title, target_url, networks, remaining_budget, status')
       .eq('status', 'active')
       .gt('remaining_budget', 0)

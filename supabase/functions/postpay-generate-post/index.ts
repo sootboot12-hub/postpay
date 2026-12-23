@@ -351,9 +351,12 @@ async function getCampaignCached(supabaseUrl: string, serviceKey: string, campai
   const cached = campaignCache.get(campaignId);
   if (cached && cached.expiresAt > now) return cached.data;
 
-  const supabase = createClient(supabaseUrl, serviceKey);
+  const supabase = createClient(supabaseUrl, serviceKey, {
+    db: { schema: 'tunl' },
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
   const { data, error } = await supabase
-    .from('postpay_campaigns')
+    .from('campaigns')
     .select('id, advertiser_name, title, target_url, brief, generation_prompt, status')
     .eq('id', campaignId)
     .single();
@@ -541,18 +544,30 @@ Deno.serve(async (req: Request) => {
     const supabaseUrl = Deno.env.get('SUPABASE_URL') || '';
     const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
 
-    // Enforce real logged-in Supabase user (blocks anonymous bots & bibo.run anon sessions)
+    // Enforce active tunl.ac account (blocks anonymous bots, bibo.run sessions, & non-tunl users)
     const authHeader = req.headers.get('authorization') || '';
     const token = authHeader.replace(/^Bearer\s+/i, '').trim();
     if (!token) {
       return jsonResponse({ error: 'Please log in before drafting a post.' }, 401);
     }
 
-    const authClient = createClient(supabaseUrl, serviceKey);
+    const authClient = createClient(supabaseUrl, serviceKey, {
+      db: { schema: 'tunl' },
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
     const { data: userRes, error: userErr } = await authClient.auth.getUser(token);
     const authedUser = userRes?.user || null;
-    if (userErr || !authedUser || !authedUser.id || authedUser.is_anonymous || !authedUser.email) {
-      return jsonResponse({ error: 'Please log in with your account before drafting a post.' }, 401);
+    const isTunlEmail = Boolean(authedUser?.email && authedUser.email.toLowerCase().endsWith('@u.tunl.ac'));
+    if (userErr || !authedUser || !authedUser.id || authedUser.is_anonymous || !isTunlEmail) {
+      return jsonResponse({ error: 'Please log in with your tunl.ac account before drafting a post.' }, 401);
+    }
+    const { data: tunlAccount } = await authClient
+      .from('accounts')
+      .select('status')
+      .eq('user_id', authedUser.id)
+      .maybeSingle();
+    if (!tunlAccount || tunlAccount.status !== 'active') {
+      return jsonResponse({ error: 'Please log in with your tunl.ac account before drafting a post.' }, 401);
     }
 
     const body = await req.json();

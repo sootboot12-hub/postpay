@@ -127,11 +127,45 @@ Deno.serve(async (req: Request) => {
     }
 
     const admin = createClient(supabaseUrl, serviceKey, {
+      db: { schema: 'tunl' },
       auth: { persistSession: false, autoRefreshToken: false },
     });
     const authClient = createClient(supabaseUrl, anonKey || serviceKey, {
+      db: { schema: 'tunl' },
       auth: { persistSession: false, autoRefreshToken: false },
     });
+
+    async function ensureTunlAccountSynced(
+      userObj: { id?: string; email?: string; app_metadata?: Record<string, unknown> } | null | undefined,
+      uname: string,
+      emailAddr: string,
+      derivedPw: string,
+      currentSession: { access_token: string; refresh_token: string }
+    ) {
+      let sessionOut = currentSession;
+      let userOut = userObj;
+      if (userObj?.id) {
+        if (userObj.app_metadata?.app !== 'tunl') {
+          await admin.auth.admin.updateUserById(userObj.id, {
+            app_metadata: { ...(userObj.app_metadata || {}), app: 'tunl' },
+          });
+          const { data: refreshed } = await authClient.auth.signInWithPassword({
+            email: emailAddr,
+            password: derivedPw,
+          });
+          if (refreshed?.session) {
+            sessionOut = refreshed.session;
+            userOut = refreshed.user || userObj;
+          }
+        }
+        await admin.rpc('sync_account', {
+          p_user_id: userObj.id,
+          p_username: uname,
+          p_email: emailAddr,
+        });
+      }
+      return { session: sessionOut, user: userOut };
+    }
 
     const clientIp = extractClientIp(req);
     const ipHash = (await hmacHex(pepper, `ip:${clientIp}`)).slice(0, 24);
@@ -152,7 +186,7 @@ Deno.serve(async (req: Request) => {
       const userGuardKey = `user:${username}`;
       const ipGuardKey = `ip_login:${ipHash}`;
 
-      const { data: preCheck } = await admin.rpc('postpay_auth_guard_check', {
+      const { data: preCheck } = await admin.rpc('auth_guard_check', {
         p_keys: [userGuardKey, ipGuardKey],
       });
       if (preCheck?.blocked) {
@@ -174,24 +208,31 @@ Deno.serve(async (req: Request) => {
       });
 
       if (!loginErr && loginData?.session) {
-        await admin.rpc('postpay_auth_guard_clear', { p_key: userGuardKey });
+        await admin.rpc('auth_guard_clear', { p_key: userGuardKey });
+        const synced = await ensureTunlAccountSynced(
+          loginData.user,
+          username,
+          authEmail,
+          derivedPassword,
+          loginData.session
+        );
         return jsonResponse({
           mode: 'login',
-          access_token: loginData.session.access_token,
-          refresh_token: loginData.session.refresh_token,
-          user: loginData.user,
+          access_token: synced.session.access_token,
+          refresh_token: synced.session.refresh_token,
+          user: synced.user,
         });
       }
 
       // 2. Check whether this username already exists
-      const { data: exists } = await admin.rpc('postpay_auth_user_exists', {
+      const { data: exists } = await admin.rpc('auth_user_exists', {
         p_email: authEmail,
       });
 
       if (exists) {
         // Account exists -> wrong password; apply escalating per-account + per-IP lockouts
         const [{ data: uHit }, { data: ipHit }] = await Promise.all([
-          admin.rpc('postpay_auth_guard_hit', {
+          admin.rpc('auth_guard_hit', {
             p_key: userGuardKey,
             p_window_sec: 3600,
             p_t1: 5,
@@ -201,7 +242,7 @@ Deno.serve(async (req: Request) => {
             p_t3: 10,
             p_lock3_sec: 3600,
           }),
-          admin.rpc('postpay_auth_guard_hit', {
+          admin.rpc('auth_guard_hit', {
             p_key: ipGuardKey,
             p_window_sec: 900,
             p_t1: 12,
@@ -231,7 +272,7 @@ Deno.serve(async (req: Request) => {
       if (pwErr) return jsonResponse({ error: pwErr }, 400);
 
       const signupIpKey = `ip_signup:${ipHash}`;
-      const { data: sCheck } = await admin.rpc('postpay_auth_guard_check', {
+      const { data: sCheck } = await admin.rpc('auth_guard_check', {
         p_keys: [signupIpKey],
       });
       if (sCheck?.blocked) {
@@ -243,7 +284,7 @@ Deno.serve(async (req: Request) => {
         );
       }
 
-      const { data: sHit } = await admin.rpc('postpay_auth_guard_hit', {
+      const { data: sHit } = await admin.rpc('auth_guard_hit', {
         p_key: signupIpKey,
         p_window_sec: 3600,
         p_t1: 6,
@@ -260,10 +301,11 @@ Deno.serve(async (req: Request) => {
         );
       }
 
-      const { error: createErr } = await admin.auth.admin.createUser({
+      const { data: createdData, error: createErr } = await admin.auth.admin.createUser({
         email: authEmail,
         password: derivedPassword,
         email_confirm: true,
+        app_metadata: { app: 'tunl' },
         user_metadata: { username },
       });
 
@@ -272,6 +314,14 @@ Deno.serve(async (req: Request) => {
           return jsonResponse({ error: `Wrong password for @${username}.` }, 401);
         }
         return jsonResponse({ error: createErr.message || 'Could not create account.' }, 400);
+      }
+
+      if (createdData?.user?.id) {
+        await admin.rpc('sync_account', {
+          p_user_id: createdData.user.id,
+          p_username: username,
+          p_email: authEmail,
+        });
       }
 
       const { data: signInData, error: signInErr } = await authClient.auth.signInWithPassword({
@@ -307,7 +357,7 @@ Deno.serve(async (req: Request) => {
       if (pwErr) return jsonResponse({ error: pwErr }, 400);
 
       const signupIpKey = `ip_signup:${ipHash}`;
-      const { data: checkRes } = await admin.rpc('postpay_auth_guard_check', {
+      const { data: checkRes } = await admin.rpc('auth_guard_check', {
         p_keys: [signupIpKey],
       });
       if (checkRes?.blocked) {
@@ -320,7 +370,7 @@ Deno.serve(async (req: Request) => {
       }
 
       // Track signup rate per IP: 5 signups/hr -> 30m cooldown, 10+ -> 2h cooldown
-      const { data: hitRes } = await admin.rpc('postpay_auth_guard_hit', {
+      const { data: hitRes } = await admin.rpc('auth_guard_hit', {
         p_key: signupIpKey,
         p_window_sec: 3600,
         p_t1: 6,
@@ -340,10 +390,11 @@ Deno.serve(async (req: Request) => {
       const authEmail = `${username}@${INTERNAL_DOMAIN}`;
       const derivedPassword = (await hmacHex(pepper, `pw:${authEmail}:${password}`)) + 'A1';
 
-      const { error: createErr } = await admin.auth.admin.createUser({
+      const { data: createdData, error: createErr } = await admin.auth.admin.createUser({
         email: authEmail,
         password: derivedPassword,
         email_confirm: true,
+        app_metadata: { app: 'tunl' },
         user_metadata: { username },
       });
 
@@ -355,6 +406,14 @@ Deno.serve(async (req: Request) => {
           );
         }
         return jsonResponse({ error: createErr.message || 'Could not create account.' }, 400);
+      }
+
+      if (createdData?.user?.id) {
+        await admin.rpc('sync_account', {
+          p_user_id: createdData.user.id,
+          p_username: username,
+          p_email: authEmail,
+        });
       }
 
       const { data: signInData, error: signInErr } = await authClient.auth.signInWithPassword({
@@ -384,7 +443,7 @@ Deno.serve(async (req: Request) => {
     const userGuardKey = `user:${username}`;
     const ipGuardKey = `ip_login:${ipHash}`;
 
-    const { data: preCheck } = await admin.rpc('postpay_auth_guard_check', {
+    const { data: preCheck } = await admin.rpc('auth_guard_check', {
       p_keys: [userGuardKey, ipGuardKey],
     });
     if (preCheck?.blocked) {
@@ -409,7 +468,7 @@ Deno.serve(async (req: Request) => {
       //  - Per username (defeats rotating-IP botnets): 5 fails -> 5m, 8 -> 15m, 10+ -> 60m
       //  - Per IP (defeats credential stuffing): 12 fails/15m -> 15m, 25+ -> 60m
       const [{ data: uHit }, { data: ipHit }] = await Promise.all([
-        admin.rpc('postpay_auth_guard_hit', {
+        admin.rpc('auth_guard_hit', {
           p_key: userGuardKey,
           p_window_sec: 3600,
           p_t1: 5,
@@ -419,7 +478,7 @@ Deno.serve(async (req: Request) => {
           p_t3: 10,
           p_lock3_sec: 3600,
         }),
-        admin.rpc('postpay_auth_guard_hit', {
+        admin.rpc('auth_guard_hit', {
           p_key: ipGuardKey,
           p_window_sec: 900,
           p_t1: 12,
@@ -444,13 +503,20 @@ Deno.serve(async (req: Request) => {
       return jsonResponse({ error: 'Incorrect username or password.' }, 401);
     }
 
-    // Valid password -> reset account failure counter
-    await admin.rpc('postpay_auth_guard_clear', { p_key: userGuardKey });
+    // Valid password -> reset account failure counter & sync tunl.accounts
+    await admin.rpc('auth_guard_clear', { p_key: userGuardKey });
+    const synced = await ensureTunlAccountSynced(
+      loginData.user,
+      username,
+      authEmail,
+      derivedPassword,
+      loginData.session
+    );
 
     return jsonResponse({
-      access_token: loginData.session.access_token,
-      refresh_token: loginData.session.refresh_token,
-      user: loginData.user,
+      access_token: synced.session.access_token,
+      refresh_token: synced.session.refresh_token,
+      user: synced.user,
     });
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
