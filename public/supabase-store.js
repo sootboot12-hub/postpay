@@ -748,17 +748,18 @@ export class PostPayStore {
     return data;
   }
 
-  async savePosterProfile({ full_name, upi_id, upi_app, phone }) {
+  async savePosterProfile({ full_name = '', upi_id, upi_app = 'UPI', phone = '' }) {
     const uid = this._requireAuth('Log in to save your UPI ID.');
-    const cleanName = String(full_name || '').trim();
     const cleanUpi = String(upi_id || '').trim().toLowerCase();
-    const cleanApp = String(upi_app || 'Google Pay').trim();
-    const cleanPhone = String(phone || '').trim();
-
-    if (cleanName.length < 2) throw new Error('Enter your full name.');
     if (!isValidUpiId(cleanUpi)) {
       throw new Error('Enter a valid UPI ID (e.g. yourname@okicici, yourname@ybl, yourname@paytm).');
     }
+
+    const fallbackName = this.getUsername() || cleanUpi.split('@')[0] || 'poster';
+    const rawName = String(full_name || '').trim();
+    const cleanName = rawName.length >= 2 ? rawName : fallbackName.length >= 2 ? fallbackName : 'poster';
+    const cleanApp = String(upi_app || 'UPI').trim() || 'UPI';
+    const cleanPhone = String(phone || '').trim();
 
     const record = {
       user_id: uid,

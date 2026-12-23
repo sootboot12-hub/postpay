@@ -365,11 +365,6 @@
 
             <form id="upi-form" class="form-stack" style="margin-top: 14px" novalidate>
               <div class="field">
-                <label for="upi-full-name">Your name</label>
-                <input id="upi-full-name" name="full_name" type="text" class="input-big" required placeholder="Your full name" autocomplete="name" />
-              </div>
-
-              <div class="field">
                 <label for="upi-id">UPI ID</label>
                 <input
                   id="upi-id"
@@ -390,17 +385,6 @@
                 <button type="button" class="chip" data-handle="@okhdfcbank">@okhdfcbank</button>
                 <button type="button" class="chip" data-handle="@okaxis">@okaxis</button>
                 <button type="button" class="chip" data-handle="@ibl">@ibl</button>
-              </div>
-
-              <div class="field">
-                <label for="upi-app">UPI app</label>
-                <select id="upi-app" name="upi_app" class="input-big" aria-label="UPI App">
-                  <option value="Google Pay">Google Pay</option>
-                  <option value="PhonePe">PhonePe</option>
-                  <option value="Paytm">Paytm</option>
-                  <option value="BHIM UPI">BHIM UPI</option>
-                  <option value="Other">Other UPI</option>
-                </select>
               </div>
 
               <button type="submit" class="btn-primary-xl" id="btn-save-upi">Save UPI</button>
@@ -593,13 +577,6 @@
               <p class="flow-sub">Saved once — you won't type this again.</p>
 
               <div class="flow-input-wrap">
-                <input
-                  id="sheet-upi-name"
-                  type="text"
-                  class="input-hero"
-                  placeholder="Your name"
-                  autocomplete="name"
-                />
                 <input
                   id="sheet-upi-id"
                   type="text"

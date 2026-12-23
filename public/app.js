@@ -1065,7 +1065,7 @@ function setFlowStep(nextStep, { animate = true } = {}) {
   } else if (nextStep === 3) {
     updateStep3Button();
   } else if (nextStep === 4) {
-    setTimeout(() => document.getElementById('sheet-upi-name')?.focus(), 160);
+    setTimeout(() => document.getElementById('sheet-upi-id')?.focus(), 160);
   } else if (nextStep === 5) {
     playSuccessCheck();
   }
@@ -1254,7 +1254,7 @@ function updateStep3Button() {
   }
 }
 
-async function submitFlowPost({ inlineName = '', inlineUpi = '' } = {}) {
+async function submitFlowPost({ inlineUpi = '' } = {}) {
   const postUrl = document.getElementById('poster-post-url')?.value?.trim() || '';
   if (!isValidHttpUrl(postUrl)) {
     setFlowStep(3, { animate: true });
@@ -1277,22 +1277,18 @@ async function submitFlowPost({ inlineName = '', inlineUpi = '' } = {}) {
 
     try {
       let profile = await store.getPosterProfile();
-      if (!profile || !isValidUpiId(profile.upi_id)) {
-        const cleanName = inlineName.trim() || document.getElementById('sheet-upi-name')?.value?.trim() || '';
-        const cleanUpi = inlineUpi.trim() || document.getElementById('sheet-upi-id')?.value?.trim() || '';
-        if (cleanName.length < 2 || !isValidUpiId(cleanUpi)) {
+      const explicitUpi = inlineUpi.trim() || (state.flowStep === 4 ? document.getElementById('sheet-upi-id')?.value?.trim() || '' : '');
+      const needsSave = !profile || !isValidUpiId(profile.upi_id) || (explicitUpi && explicitUpi.toLowerCase() !== profile.upi_id.toLowerCase());
+      if (needsSave) {
+        const cleanUpi = explicitUpi || document.getElementById('sheet-upi-id')?.value?.trim() || '';
+        if (!isValidUpiId(cleanUpi)) {
           await refreshData();
           renderFlowContext();
           setFlowStep(4, { animate: true });
-          showToast('Enter your name and UPI ID so we can send your ₹.', 'warn');
+          showToast('Enter a valid UPI ID (e.g. name@okicici) so we can send your ₹.', 'warn');
           return;
         }
-        profile = await store.savePosterProfile({
-          full_name: cleanName,
-          upi_id: cleanUpi,
-          upi_app: 'Google Pay',
-          phone: '',
-        });
+        profile = await store.savePosterProfile({ upi_id: cleanUpi });
         state.profile = profile;
         lastHydratedProfile = '';
       } else {
@@ -1303,7 +1299,7 @@ async function submitFlowPost({ inlineName = '', inlineUpi = '' } = {}) {
         campaign_id: state.flowCampaignId,
         network: state.flowNetworkId,
         post_url: postUrl,
-        poster_name: profile.full_name,
+        poster_name: profile.full_name || store.getUsername() || 'poster',
         poster_upi_id: profile.upi_id,
       });
 
@@ -1416,9 +1412,7 @@ function switchNavTab(tabName) {
 function clearLocalUserInputs() {
   lastHydratedProfile = '';
   for (const id of [
-    'upi-full-name',
     'upi-id',
-    'sheet-upi-name',
     'sheet-upi-id',
     'auth-username',
     'auth-password',
@@ -1505,16 +1499,14 @@ function renderUpiSection() {
   const barText = document.getElementById('upi-bar-text');
   if (barText) {
     barText.textContent = hasUpi
-      ? `Active: ${state.profile.upi_id} (${state.profile.upi_app || 'UPI'})`
+      ? `Active: ${state.profile.upi_id}`
       : 'Add your UPI ID so advertisers can pay you directly.';
   }
 
   if (hasUpi) {
-    const key = `${state.profile.upi_id}|${state.profile.full_name}|${state.profile.upi_app}`;
+    const key = state.profile.upi_id;
     if (lastHydratedProfile !== key) {
-      document.getElementById('upi-full-name').value = state.profile.full_name || '';
       document.getElementById('upi-id').value = state.profile.upi_id || '';
-      document.getElementById('upi-app').value = state.profile.upi_app || 'Google Pay';
       lastHydratedProfile = key;
     }
   }
@@ -2219,9 +2211,7 @@ function wireEvents() {
   });
 
   document.getElementById('btn-sheet-change-upi')?.addEventListener('click', () => {
-    const nameEl = document.getElementById('sheet-upi-name');
     const upiEl = document.getElementById('sheet-upi-id');
-    if (nameEl && state.profile?.full_name) nameEl.value = state.profile.full_name;
     if (upiEl && state.profile?.upi_id) upiEl.value = state.profile.upi_id;
     setFlowStep(4, { animate: true });
   });
@@ -2231,23 +2221,15 @@ function wireEvents() {
     const chip = e.target.closest('[data-sheet-handle]');
     if (!chip) return;
     const input = document.getElementById('sheet-upi-id');
-    const base = input.value.trim().split('@')[0] || 'yourname';
+    const base = input.value.trim().split('@')[0] || store.getUsername() || 'yourname';
     input.value = base + chip.dataset.sheetHandle;
     input.focus();
   });
 
   document.getElementById('btn-submit-post')?.addEventListener('click', async () => {
-    const nameInput = document.getElementById('sheet-upi-name');
     const upiInput = document.getElementById('sheet-upi-id');
-    const cleanName = nameInput.value.trim();
     const cleanUpi = upiInput.value.trim();
 
-    if (cleanName.length < 2) {
-      shakeInput(nameInput);
-      showToast('Enter your name.', 'error');
-      nameInput.focus();
-      return;
-    }
     if (!isValidUpiId(cleanUpi)) {
       shakeInput(upiInput);
       showToast('Enter a valid UPI ID (e.g. name@okicici).', 'error');
@@ -2255,7 +2237,7 @@ function wireEvents() {
       return;
     }
 
-    await submitFlowPost({ inlineName: cleanName, inlineUpi: cleanUpi });
+    await submitFlowPost({ inlineUpi: cleanUpi });
   });
 
   // Step 5: Done -> Next job OR Wallet
@@ -2320,7 +2302,7 @@ function wireEvents() {
     }
     if (!hasSavedUpi()) {
       switchNavTab('me');
-      setTimeout(() => document.getElementById('upi-full-name')?.focus(), 140);
+      setTimeout(() => document.getElementById('upi-id')?.focus(), 140);
       return;
     }
     try {
@@ -2338,7 +2320,7 @@ function wireEvents() {
       return;
     }
     switchNavTab('me');
-    setTimeout(() => document.getElementById('upi-full-name')?.focus(), 140);
+    setTimeout(() => document.getElementById('upi-id')?.focus(), 140);
   });
 
   document.getElementById('btn-copy-ref-link')?.addEventListener('click', () => {
@@ -2488,15 +2470,8 @@ function wireEvents() {
   document.getElementById('upi-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const form = e.currentTarget;
-    const fullName = form.full_name.value.trim();
     const upiId = form.upi_id.value.trim();
-    const upiApp = form.upi_app.value;
 
-    if (fullName.length < 2) {
-      shakeInput(form.full_name);
-      showToast('Enter your name.', 'error');
-      return;
-    }
     if (!isValidUpiId(upiId)) {
       shakeInput(form.upi_id);
       showToast('Enter a valid UPI ID (e.g. name@okicici).', 'error');
@@ -2508,12 +2483,7 @@ function wireEvents() {
       btn.disabled = true;
       try {
         const hadPremium = Boolean(state.profile?.is_premium);
-        const saved = await store.savePosterProfile({
-          full_name: fullName,
-          upi_id: upiId,
-          upi_app: upiApp,
-          phone: '',
-        });
+        const saved = await store.savePosterProfile({ upi_id: upiId });
         state.profile = saved;
         lastHydratedProfile = '';
         showToast(!hadPremium && saved.is_premium ? 'UPI saved & Premium unlocked!' : `UPI saved: ${saved.upi_id}`);
