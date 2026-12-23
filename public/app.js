@@ -674,13 +674,17 @@ function renderFeed() {
             </span>
             <span class="promo-line">get paid on <span class="text-money">UPI</span></span>
           </h2>
-          <p class="flow-sub">Want real people posting your link? Launch a campaign in 60 seconds.</p>
+          <p class="flow-sub">${
+            jobs.length > 0
+              ? 'Pick a job, share the post publicly, and get paid straight to your UPI.'
+              : 'New paid posting jobs drop regularly. Tap below to check for open jobs.'
+          }</p>
         </div>
 
         <div class="job-slide-bottom">
-          <a href="./ads/" class="btn-primary-xl">
-            Post an ad →
-          </a>
+          <button type="button" class="btn-primary-xl" data-start-earning="1">
+            Start earning →
+          </button>
           <a href="mailto:support@tunl.ac" class="quiet-link">Support · <span class="mono">support@tunl.ac</span></a>
         </div>
       </article>
@@ -1621,10 +1625,29 @@ function wireEvents() {
 
   // TikTok Feed Clicks & Scroll Tracking
   const feedEl = document.getElementById('tiktok-feed');
-  feedEl?.addEventListener('click', (e) => {
+  feedEl?.addEventListener('click', async (e) => {
     const startBtn = e.target.closest('[data-start-job]');
     if (startBtn) {
       openJobFlow(startBtn.dataset.startJob, startBtn.dataset.jobNet);
+      return;
+    }
+    if (e.target.closest('[data-start-earning]')) {
+      if (state.feedJobs.length > 0) {
+        scrollFeedToIndex(0);
+        return;
+      }
+      if (state.posterNetFilter !== 'all') {
+        state.posterNetFilter = 'all';
+        lastRenderedFeedKey = '';
+        renderPosterFilters();
+        renderFeed();
+      }
+      await refreshData();
+      if (state.feedJobs.length > 0) {
+        scrollFeedToIndex(0);
+      } else {
+        showToast('No open jobs right now — check back soon.', 'warn');
+      }
     }
   });
 
