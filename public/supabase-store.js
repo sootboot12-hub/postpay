@@ -337,7 +337,7 @@ export class PostPayStore {
     }
 
     if (!cfg) {
-      const res = await fetch('./config.json', { cache: 'no-store' });
+      const res = await fetch(new URL('./config.json', import.meta.url), { cache: 'no-store' });
       if (res.ok) {
         const data = await res.json();
         if (data?.supabaseUrl && data.supabaseAnonKey) cfg = data;

@@ -136,8 +136,22 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  if (fs.existsSync(resolved) && fs.statSync(resolved).isFile()) {
-    return serveFile(res, resolved);
+  if (fs.existsSync(resolved)) {
+    const stat = fs.statSync(resolved);
+    if (stat.isFile()) {
+      return serveFile(res, resolved);
+    }
+    if (stat.isDirectory()) {
+      const dirIndex = path.join(resolved, 'index.html');
+      if (fs.existsSync(dirIndex) && fs.statSync(dirIndex).isFile()) {
+        if (!pathname.endsWith('/')) {
+          res.writeHead(301, { Location: `${pathname}/${parsedUrl.search}` });
+          res.end();
+          return;
+        }
+        return serveFile(res, dirIndex);
+      }
+    }
   }
 
   // SPA fallback for top-level routes

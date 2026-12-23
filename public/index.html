@@ -183,140 +183,7 @@
       </section>
 
       <!-- =================================================================
-           TAB 3: ADVERTISE (OWNER-ONLY DASHBOARD — LOGIN REQUIRED)
-      ================================================================== -->
-      <section id="tab-advertise" class="app-screen screen-scroll hidden">
-        <div id="adv-login-gate" class="auth-gate">
-          <div class="auth-gate-badge" aria-hidden="true">
-            <svg viewBox="0 0 24 24" width="28" height="28"><path fill="currentColor" d="M12 2a5 5 0 0 0-5 5v3H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2h-1V7a5 5 0 0 0-5-5Zm-3 8V7a3 3 0 1 1 6 0v3H9Z"/></svg>
-          </div>
-          <h2>Advertiser panel</h2>
-          <p class="flow-sub">Log in to launch ads, manage only your campaigns, and pay posters on UPI.</p>
-          <button type="button" class="btn-primary-xl" id="btn-adv-gate-login">Continue →</button>
-        </div>
-
-        <div id="adv-authed-content" class="stack-list hidden">
-          <header class="screen-header">
-            <h1>Advertise</h1>
-            <button type="button" class="pill-btn" id="btn-adv-to-feed">← Jobs</button>
-          </header>
-
-          <div class="seg-tabs" role="tablist" data-tab-bar="advertiser">
-            <span class="seg-tabs-indicator" aria-hidden="true"></span>
-            <button type="button" class="seg-tab active" data-adv-tab="create" id="atab-create" role="tab" aria-selected="true">
-              New ad
-            </button>
-            <button type="button" class="seg-tab" data-adv-tab="payouts" id="atab-payouts" role="tab" aria-selected="false">
-              Payouts <span class="mono text-amber" id="count-adv-pending">0</span>
-            </button>
-            <button type="button" class="seg-tab" data-adv-tab="campaigns" id="atab-campaigns" role="tab" aria-selected="false">
-              Your ads <span class="mono" id="count-adv-campaigns">0</span>
-            </button>
-          </div>
-
-          <!-- Advertiser Panel 1: Create / Edit Ad -->
-          <div id="adv-panel-create" class="surface-card">
-            <div class="edit-banner hidden" id="adv-edit-banner">
-              <div>
-                <strong>Editing ad</strong>
-                <span class="card-hint" id="adv-edit-label"></span>
-              </div>
-              <button type="button" class="quiet-link" id="btn-cancel-edit">Cancel</button>
-            </div>
-
-            <form id="advertiser-form" class="form-stack" novalidate>
-              <div class="field">
-                <label for="adv-name">Brand or name</label>
-                <input id="adv-name" name="advertiser_name" type="text" class="input-big" required placeholder="Your brand or website" />
-              </div>
-
-              <div class="field">
-                <label for="adv-title">Short title</label>
-                <input id="adv-title" name="title" type="text" class="input-big" required placeholder="What should people post about?" />
-              </div>
-
-              <div class="field">
-                <label for="adv-url">Link to advertise</label>
-                <input id="adv-url" name="target_url" type="url" class="input-big" required placeholder="https://yoursite.com" />
-              </div>
-
-              <div class="field">
-                <label for="adv-brief">Notes for posters <span class="opt">(optional)</span></label>
-                <textarea id="adv-brief" name="brief" class="input-big" rows="2" placeholder="Keep post public for 48h or add a hashtag."></textarea>
-              </div>
-
-              <div class="field">
-                <label for="adv-gen-prompt">Plain facts to mention <span class="opt">(optional)</span></label>
-                <textarea
-                  id="adv-gen-prompt"
-                  name="generation_prompt"
-                  class="input-big"
-                  rows="2"
-                  placeholder="Plain facts only — e.g. free in browser, no signup needed."
-                ></textarea>
-                <span class="card-hint">Drafts sound like real people sharing a link, not ad copy.</span>
-              </div>
-
-              <div class="field">
-                <div class="label-between">
-                  <label>Apps &amp; pay per post (₹)</label>
-                  <div class="mini-actions">
-                    <button type="button" class="quiet-link" id="btn-nets-popular">Popular</button>
-                    <button type="button" class="quiet-link" id="btn-nets-clear">Clear</button>
-                  </div>
-                </div>
-                <div class="adv-net-list" id="adv-network-list"></div>
-              </div>
-
-              <div class="field">
-                <div class="label-between">
-                  <label for="adv-budget">Total budget (₹)</label>
-                  <div class="chip-inline">
-                    <button type="button" class="chip" data-budget="2000">₹2k</button>
-                    <button type="button" class="chip" data-budget="5000">₹5k</button>
-                    <button type="button" class="chip" data-budget="10000">₹10k</button>
-                  </div>
-                </div>
-                <div class="rupee-input">
-                  <span class="mono">₹</span>
-                  <input id="adv-budget" name="total_budget" type="number" min="10" step="1" required value="5000" class="mono" placeholder="5000" />
-                </div>
-                <div class="card-hint" id="adv-budget-line">Select apps above to see estimated posts.</div>
-                <div class="budget-err hidden" id="adv-budget-err"></div>
-              </div>
-
-              <button type="submit" class="btn-primary-xl" id="btn-create-campaign">
-                Publish ad
-              </button>
-            </form>
-          </div>
-
-          <!-- Advertiser Panel 2: Payouts -->
-          <div id="adv-panel-payouts" class="stack-list hidden">
-            <div class="scroll-chips" id="adv-sub-filters">
-              <button type="button" class="chip active" data-status="all">All</button>
-              <button type="button" class="chip" data-status="pending">Pending</button>
-              <button type="button" class="chip" data-status="approved">Approved</button>
-              <button type="button" class="chip" data-status="paid">Paid</button>
-              <button type="button" class="chip" data-status="rejected">Rejected</button>
-            </div>
-            <div id="adv-submissions-list" class="stack-list"></div>
-          </div>
-
-          <!-- Advertiser Panel 3: Your Ads -->
-          <div id="adv-panel-campaigns" class="stack-list hidden">
-            <div id="adv-campaigns-list" class="stack-list"></div>
-          </div>
-
-          <div class="support-foot">
-            <span>Questions or billing help?</span>
-            <a href="mailto:support@tunl.ac" class="support-link mono">support@tunl.ac</a>
-          </div>
-        </div>
-      </section>
-
-      <!-- =================================================================
-           TAB 4: ME (UPI SETTINGS & ACCOUNT) — LOGIN REQUIRED FOR UPI
+           TAB 3: ME (UPI SETTINGS & ACCOUNT) — LOGIN REQUIRED FOR UPI
       ================================================================== -->
       <section id="tab-me" class="app-screen screen-scroll hidden">
         <div id="me-guest-box" class="auth-gate">
@@ -324,10 +191,11 @@
             <svg viewBox="0 0 24 24" width="28" height="28"><path fill="currentColor" d="M12 12a4.5 4.5 0 1 0-4.5-4.5A4.5 4.5 0 0 0 12 12Zm0 2.25c-4.14 0-7.5 2.02-7.5 4.5V20h15v-1.25c0-2.48-3.36-4.5-7.5-4.5Z"/></svg>
           </div>
           <h2>Sign in to PostPay</h2>
-          <p class="flow-sub">Create a free account to post jobs, save your UPI ID, or advertise.</p>
+          <p class="flow-sub">Create a free account to start posting jobs and get paid on UPI.</p>
           <button type="button" class="btn-primary-xl" id="btn-me-auth">Continue →</button>
           <div class="support-foot">
-            <span>Support:</span>
+            <a href="./ads/" class="support-link">Advertise on PostPay →</a>
+            <span aria-hidden="true">·</span>
             <a href="mailto:support@tunl.ac" class="support-link mono">support@tunl.ac</a>
             <span aria-hidden="true">·</span>
             <span class="mono" id="me-version-guest">v1.0.6</span>
@@ -398,8 +266,13 @@
               <a href="mailto:support@tunl.ac" class="support-link mono">support@tunl.ac</a>
               <button type="button" class="quiet-link" id="btn-copy-support-email">Copy</button>
             </div>
-            <p class="card-hint">Need help with a post, payout, or ad? Email us anytime.</p>
+            <p class="card-hint">Need help with a post or payout? Email us anytime.</p>
           </article>
+
+          <div class="support-foot">
+            <span>Want to advertise?</span>
+            <a href="./ads/" class="support-link">PostPay Ads →</a>
+          </div>
 
           <button type="button" class="btn-danger-outline" id="btn-me-logout">Log out</button>
         </div>
@@ -416,10 +289,6 @@
         <button type="button" class="bnav-btn" data-nav="wallet" id="bnav-wallet">
           <span class="bnav-rupee mono" aria-hidden="true">₹</span>
           <span id="bnav-wallet-label">Wallet</span>
-        </button>
-        <button type="button" class="bnav-btn" data-nav="advertise" id="bnav-advertise">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6V5Z"/></svg>
-          <span>Post ad</span>
         </button>
         <button type="button" class="bnav-btn" data-nav="me" id="bnav-me">
           <span class="bnav-avatar-wrap">

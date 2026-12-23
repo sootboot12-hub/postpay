@@ -45,11 +45,9 @@ const NETWORK_POST_HINT = {
 };
 
 const state = {
-  navTab: 'feed', // 'feed' | 'wallet' | 'advertise' | 'me'
+  navTab: 'feed', // 'feed' | 'wallet' | 'me'
   walletTab: 'posts', // 'posts' | 'refer'
-  advTab: 'create', // 'create' | 'payouts' | 'campaigns'
   posterNetFilter: 'all',
-  advSubFilter: 'all',
   feedJobs: [],
   activeFeedIndex: 0,
   hasSwipedFeed: false,
@@ -66,28 +64,15 @@ const state = {
   flowLastSubmitted: null,
   aiVariation: 0,
   aiRequestSeq: 0,
-  selectedAdvNetworks: {
-    instagram: 120,
-    x: 65,
-    youtube: 240,
-  },
-  editingCampaignId: null,
-  payingSubmissionId: null,
   campaigns: [],
-  myCampaigns: [],
   mySubmissions: [],
-  submissions: [],
-  allReferralEarnings: [],
   referralSummary: { invited_count: 0, earned_amount: 0, paid_amount: 0, pending_amount: 0, earnings: [] },
   pendingInviteInfo: null,
-  advSubmissionsLoaded: false,
   profile: null,
   dupCheckSeq: 0,
   filterOpen: false,
   authOpen: false,
-  authTab: 'signup',
   authContextNote: '',
-  authHideSignupUpi: false,
   pendingAfterAuth: null,
 };
 
@@ -268,17 +253,6 @@ function relativeTime(iso) {
   if (diffSec < 3600) return `${Math.floor(diffSec / 60)}m ago`;
   if (diffSec < 86400) return `${Math.floor(diffSec / 3600)}h ago`;
   return `${Math.floor(diffSec / 86400)}d ago`;
-}
-
-function buildUpiPayUri({ upiId, name, amount, note }) {
-  const params = new URLSearchParams({
-    pa: upiId,
-    pn: name || 'PostPay Poster',
-    am: Number(amount).toFixed(2),
-    cu: 'INR',
-    tn: note || 'PostPay Payout',
-  });
-  return `upi://pay?${params.toString()}`;
 }
 
 function buildReferralShareUrl(code) {
@@ -528,49 +502,28 @@ function startPromoRotator() {
 // ---------------- Data Refresh ----------------
 
 let refreshInFlight = false;
-let refreshQueued = null;
-async function refreshData({ includeAllSubmissions = false } = {}) {
+let refreshQueued = false;
+async function refreshData() {
   if (refreshInFlight) {
-    refreshQueued = {
-      includeAllSubmissions: Boolean(refreshQueued?.includeAllSubmissions || includeAllSubmissions),
-    };
+    refreshQueued = true;
     return;
   }
   refreshInFlight = true;
   try {
     const authed = store.isAuthenticated();
-    const needAdvData = authed && (includeAllSubmissions || state.navTab === 'advertise');
-
-    const [campaigns, mySubs, profile, refSummary, myCamps] = await Promise.all([
+    const [campaigns, mySubs, profile, refSummary] = await Promise.all([
       store.listCampaigns(),
       authed ? store.listMySubmissions() : Promise.resolve([]),
       authed ? store.getPosterProfile() : Promise.resolve(null),
       authed
         ? store.getReferralSummary()
         : Promise.resolve({ invited_count: 0, earned_amount: 0, paid_amount: 0, pending_amount: 0, earnings: [] }),
-      authed ? store.listMyCampaigns() : Promise.resolve([]),
     ]);
 
     state.campaigns = campaigns;
     state.mySubmissions = mySubs;
     state.profile = profile;
     state.referralSummary = refSummary;
-    state.myCampaigns = myCamps;
-
-    if (needAdvData) {
-      const myIds = myCamps.map((c) => c.id);
-      const [advSubs, advRefs] = await Promise.all([
-        store.listAdvertiserSubmissions(myIds, 200),
-        store.listAdvertiserReferralEarnings(myIds, 200),
-      ]);
-      state.submissions = advSubs;
-      state.allReferralEarnings = advRefs;
-      state.advSubmissionsLoaded = true;
-    } else if (!authed) {
-      state.submissions = [];
-      state.allReferralEarnings = [];
-      state.advSubmissionsLoaded = false;
-    }
     renderAll();
   } catch (err) {
     console.error(err);
@@ -578,9 +531,8 @@ async function refreshData({ includeAllSubmissions = false } = {}) {
   } finally {
     refreshInFlight = false;
     if (refreshQueued) {
-      const next = refreshQueued;
-      refreshQueued = null;
-      await refreshData(next);
+      refreshQueued = false;
+      await refreshData();
     }
   }
 }
@@ -683,7 +635,7 @@ function renderFeed() {
             <div class="job-slide-bottom">
               ${
                 isOwnAd
-                  ? `<button type="button" class="btn-primary-xl btn-own-ad" data-go-advertise="1"><span>Your ad · Manage →</span></button>`
+                  ? `<a href="./ads/" class="btn-primary-xl btn-own-ad"><span>Your ad · Manage in Ads →</span></a>`
                   : `<button
                       type="button"
                       class="btn-primary-xl"
@@ -726,9 +678,9 @@ function renderFeed() {
         </div>
 
         <div class="job-slide-bottom">
-          <button type="button" class="btn-primary-xl" data-go-advertise="1">
+          <a href="./ads/" class="btn-primary-xl">
             Post an ad →
-          </button>
+          </a>
           <a href="mailto:support@tunl.ac" class="quiet-link">Support · <span class="mono">support@tunl.ac</span></a>
         </div>
       </article>
@@ -857,7 +809,7 @@ function openJobFlow(campaignId, networkId) {
 
   if (camp.advertiser_id && camp.advertiser_id === store.getUserId()) {
     showToast('You cannot submit posts to your own ad.', 'warn');
-    switchNavTab('advertise');
+    window.location.href = './ads/';
     return;
   }
 
@@ -1179,9 +1131,8 @@ async function loadOrGenerateDraft() {
 function findLocalDuplicateSubmission(urlStr) {
   const norm = normalizePostUrl(urlStr);
   if (!norm) return null;
-  const pool = state.advSubmissionsLoaded ? state.submissions : state.mySubmissions;
   return (
-    pool.find(
+    state.mySubmissions.find(
       (s) =>
         s.status !== 'rejected' &&
         ((s.normalized_post_url && s.normalized_post_url === norm) ||
@@ -1335,7 +1286,7 @@ async function submitFlowPost({ inlineUpi = '' } = {}) {
   await doSubmit();
 }
 
-// ---------------- Renderers (Nav, Auth, Wallet, Refer, Advertise, Me) ----------------
+// ---------------- Renderers (Nav, Auth, Wallet, Refer, Me) ----------------
 
 function renderAll() {
   renderNavAndScreens();
@@ -1346,16 +1297,12 @@ function renderAll() {
   renderFeed();
   renderWalletEarnings();
   renderWalletRefer();
-  renderAdvertiserNetworkList();
-  renderBudgetLine();
-  renderAdvertiserPayouts();
-  renderAdvertiserCampaigns();
   if (state.flowOpen) renderFlowContext();
   requestAnimationFrame(() => syncAllTabIndicators(false));
 }
 
 function renderNavAndScreens() {
-  ['feed', 'wallet', 'advertise', 'me'].forEach((tab) => {
+  ['feed', 'wallet', 'me'].forEach((tab) => {
     const screen = document.getElementById(`tab-${tab}`);
     const navBtn = document.getElementById(`bnav-${tab}`);
     const isActive = state.navTab === tab;
@@ -1377,35 +1324,15 @@ function renderNavAndScreens() {
   document.getElementById('wallet-panel-posts')?.classList.toggle('hidden', state.walletTab !== 'posts');
   document.getElementById('wallet-panel-refer')?.classList.toggle('hidden', state.walletTab !== 'refer');
 
-  // Advertiser sub-tabs
-  const aCreate = document.getElementById('atab-create');
-  const aPayouts = document.getElementById('atab-payouts');
-  const aCampaigns = document.getElementById('atab-campaigns');
-  aCreate?.classList.toggle('active', state.advTab === 'create');
-  aCreate?.setAttribute('aria-selected', String(state.advTab === 'create'));
-  if (aCreate) aCreate.textContent = state.editingCampaignId ? 'Edit ad' : 'New ad';
-  aPayouts?.classList.toggle('active', state.advTab === 'payouts');
-  aPayouts?.setAttribute('aria-selected', String(state.advTab === 'payouts'));
-  aCampaigns?.classList.toggle('active', state.advTab === 'campaigns');
-  aCampaigns?.setAttribute('aria-selected', String(state.advTab === 'campaigns'));
-  document.getElementById('adv-panel-create')?.classList.toggle('hidden', state.advTab !== 'create');
-  document.getElementById('adv-panel-payouts')?.classList.toggle('hidden', state.advTab !== 'payouts');
-  document.getElementById('adv-panel-campaigns')?.classList.toggle('hidden', state.advTab !== 'campaigns');
-
-  renderEditModeBanner();
   updateFeedChrome();
   requestAnimationFrame(() => {
     syncTabIndicator(document.querySelector('[data-tab-bar="wallet"]'), true);
-    syncTabIndicator(document.querySelector('[data-tab-bar="advertiser"]'), true);
   });
 }
 
 function switchNavTab(tabName) {
   state.navTab = tabName;
   renderNavAndScreens();
-  if (tabName === 'advertise' && !state.advSubmissionsLoaded) {
-    refreshData({ includeAllSubmissions: true });
-  }
   requestAnimationFrame(() => syncAllTabIndicators(false));
 }
 
@@ -1457,11 +1384,9 @@ function renderAuthUI() {
       : 'Me';
   }
 
-  // Gate Wallet, Advertise, and Profile strictly behind login
+  // Gate Wallet and Profile strictly behind login
   document.getElementById('wallet-login-gate')?.classList.toggle('hidden', authed);
   document.getElementById('wallet-authed-content')?.classList.toggle('hidden', !authed);
-  document.getElementById('adv-login-gate')?.classList.toggle('hidden', authed);
-  document.getElementById('adv-authed-content')?.classList.toggle('hidden', !authed);
   document.getElementById('me-guest-box')?.classList.toggle('hidden', authed);
   document.getElementById('me-authed-content')?.classList.toggle('hidden', !authed);
 
@@ -1681,316 +1606,6 @@ function renderWalletRefer() {
     .join('');
 }
 
-// ---------------- Advertiser Renderers ----------------
-
-function renderEditModeBanner() {
-  const banner = document.getElementById('adv-edit-banner');
-  const label = document.getElementById('adv-edit-label');
-  const submitBtn = document.getElementById('btn-create-campaign');
-
-  if (!state.editingCampaignId) {
-    banner.classList.add('hidden');
-    submitBtn.textContent = 'Publish ad';
-    return;
-  }
-
-  const camp = state.myCampaigns.find((c) => c.id === state.editingCampaignId);
-  banner.classList.remove('hidden');
-  if (camp) {
-    const spent = Math.max(0, Math.round((camp.total_budget - camp.remaining_budget) * 100) / 100);
-    label.textContent =
-      spent > 0 ? `${camp.title} (${formatINR(spent)} spent)` : `${camp.advertiser_name} · ${camp.title}`;
-  }
-  submitBtn.textContent = 'Save changes';
-}
-
-function startEditingCampaign(campaignId) {
-  const camp = state.myCampaigns.find((c) => c.id === campaignId);
-  if (!camp) return;
-
-  state.editingCampaignId = camp.id;
-  state.advTab = 'create';
-
-  const form = document.getElementById('advertiser-form');
-  form.advertiser_name.value = camp.advertiser_name || '';
-  form.title.value = camp.title || '';
-  form.target_url.value = camp.target_url || '';
-  form.brief.value = camp.brief || '';
-  form.generation_prompt.value = camp.generation_prompt || '';
-  form.total_budget.value = String(camp.total_budget);
-
-  state.selectedAdvNetworks = {};
-  for (const [netId, rate] of Object.entries(camp.networks || {})) {
-    state.selectedAdvNetworks[netId] = Number(rate);
-  }
-
-  renderNavAndScreens();
-  renderAdvertiserNetworkList();
-  renderBudgetLine();
-  document.getElementById('tab-advertise').scrollTop = 0;
-}
-
-function cancelEditingCampaign() {
-  state.editingCampaignId = null;
-  const form = document.getElementById('advertiser-form');
-  form.reset();
-  document.getElementById('adv-budget').value = '5000';
-  state.selectedAdvNetworks = { instagram: 120, x: 65, youtube: 240 };
-  renderNavAndScreens();
-  renderAdvertiserNetworkList();
-  renderBudgetLine();
-}
-
-function renderAdvertiserNetworkList() {
-  const wrap = document.getElementById('adv-network-list');
-  if (!wrap) return;
-  wrap.innerHTML = SOCIAL_NETWORKS.map((net) => {
-    const selected = Object.prototype.hasOwnProperty.call(state.selectedAdvNetworks, net.id);
-    const rate = selected ? state.selectedAdvNetworks[net.id] : net.defaultRate;
-    return `
-      <div class="adv-net-row ${selected ? 'selected' : ''}">
-        <label class="adv-net-toggle">
-          <input type="checkbox" data-adv-net="${net.id}" ${selected ? 'checked' : ''} />
-          ${socialIconHtml(net.id)}
-          <span>${escapeHtml(net.headlineName || net.name)}</span>
-        </label>
-        <div class="adv-rate-box">
-          <span class="card-hint mono">₹</span>
-          <input
-            type="number"
-            min="1"
-            step="1"
-            class="mono"
-            data-adv-rate="${net.id}"
-            value="${escapeHtml(rate)}"
-            ${selected ? '' : 'disabled'}
-            aria-label="${escapeHtml(net.name)} payout per post"
-          />
-        </div>
-      </div>
-    `;
-  }).join('');
-}
-
-function renderBudgetLine() {
-  const budget = Number(document.getElementById('adv-budget')?.value || 0);
-  const rates = Object.values(state.selectedAdvNetworks)
-    .map(Number)
-    .filter((r) => Number.isFinite(r) && r > 0);
-  const line = document.getElementById('adv-budget-line');
-  const err = document.getElementById('adv-budget-err');
-  if (!line || !err) return;
-
-  if (rates.length === 0) {
-    line.textContent = 'Select at least one app above.';
-    err.classList.add('hidden');
-    return;
-  }
-
-  const minR = Math.min(...rates);
-  const maxR = Math.max(...rates);
-  if (budget <= 0) {
-    line.textContent = `${rates.length} apps selected (${formatINR(minR)}–${formatINR(maxR)}/post)`;
-    err.classList.add('hidden');
-    return;
-  }
-
-  if (maxR > budget) {
-    line.textContent = `${rates.length} apps selected`;
-    err.textContent = `Budget (${formatINR(budget)}) must be at least ${formatINR(maxR)}.`;
-    err.classList.remove('hidden');
-  } else {
-    const minPosts = Math.floor(budget / maxR);
-    const maxPosts = Math.floor(budget / minR);
-    line.textContent =
-      minPosts === maxPosts
-        ? `Covers ~${minPosts} posts (0.5% referral bonus included).`
-        : `Covers ~${minPosts}–${maxPosts} posts across ${rates.length} apps.`;
-    err.classList.add('hidden');
-  }
-}
-
-function renderAdvertiserPayouts() {
-  const pendingCount = state.submissions.filter((s) => s.status === 'pending').length;
-  document.getElementById('count-adv-pending').textContent = String(pendingCount);
-
-  const filtered =
-    state.advSubFilter === 'all'
-      ? state.submissions
-      : state.submissions.filter((s) => s.status === state.advSubFilter);
-
-  const list = document.getElementById('adv-submissions-list');
-  if (!list) return;
-  if (filtered.length === 0) {
-    list.innerHTML = `
-      <div class="empty-state">
-        <strong>No ${state.advSubFilter === 'all' ? '' : state.advSubFilter + ' '}submissions</strong>
-        <span>Submitted post links show up here for review &amp; UPI payout.</span>
-      </div>
-    `;
-    return;
-  }
-
-  const refBySubId = Object.fromEntries((state.allReferralEarnings || []).map((e) => [e.submission_id, e]));
-
-  list.innerHTML = filtered
-    .map((s) => {
-      const net = NETWORK_MAP[s.network] || { name: s.network, headlineName: s.network };
-      const title = s.campaign ? `${s.campaign.advertiser_name} · ${s.campaign.title}` : 'Ad';
-      const upiHref = buildUpiPayUri({
-        upiId: s.poster_upi_id,
-        name: s.poster_name,
-        amount: s.payout_amount,
-        note: `PostPay ${net.name}`,
-      });
-      const showUtr = state.payingSubmissionId === s.id;
-      const refEarn = refBySubId[s.id] || null;
-      const refUpiHref =
-        refEarn && refEarn.referrer_upi_id
-          ? buildUpiPayUri({
-              upiId: refEarn.referrer_upi_id,
-              name: refEarn.referrer_name || 'PostPay Referrer',
-              amount: refEarn.commission_amount,
-              note: 'PostPay 0.5% Referral',
-            })
-          : '';
-
-      return `
-        <article class="surface-card">
-          <div class="row-between">
-            <span class="net-inline">
-              <strong>${escapeHtml(s.poster_name)}</strong>
-              ${s.is_premium_poster ? '<span class="premium-pill">PRO</span>' : ''}
-            </span>
-            <span class="status-tag tag-${escapeHtml(s.status)}">${escapeHtml(s.status)}</span>
-          </div>
-
-          <div class="row-between">
-            <span class="card-hint net-inline">${socialIconHtml(s.network)}<span>${escapeHtml(title)}</span></span>
-            <strong class="mono text-money">${formatINR(s.payout_amount)}</strong>
-          </div>
-
-          <div class="url-line">
-            <a href="${safeHref(s.post_url)}" target="_blank" rel="noopener noreferrer" class="mono">${escapeHtml(displayUrl(s.post_url))}</a>
-            <a href="${safeHref(s.post_url)}" target="_blank" rel="noopener noreferrer" class="quiet-link">Open ↗</a>
-          </div>
-
-          <div class="url-line">
-            <span class="mono">${escapeHtml(s.poster_upi_id)}</span>
-            <button type="button" class="quiet-link" data-copy="${escapeHtml(s.poster_upi_id)}">Copy</button>
-          </div>
-
-          ${s.payout_ref ? `<div class="card-hint">Paid UTR: <span class="mono text-money">${escapeHtml(s.payout_ref)}</span></div>` : ''}
-
-          ${
-            refEarn && refEarn.status !== 'cancelled'
-              ? `
-                <div class="ref-adv-line">
-                  <span>
-                    Ref 0.5%: <strong class="mono text-money">${formatINR(refEarn.commission_amount)}</strong>
-                    → <span class="mono">${escapeHtml(refEarn.referrer_upi_id)}</span>
-                  </span>
-                  ${
-                    refEarn.status === 'earned'
-                      ? `
-                        <span class="mini-actions">
-                          ${refUpiHref ? `<a href="${escapeHtml(refUpiHref)}" class="quiet-link text-money">Pay UPI</a>` : ''}
-                          <button type="button" class="quiet-link text-money" data-pay-ref="${escapeHtml(refEarn.id)}">Mark paid</button>
-                        </span>
-                      `
-                      : `<span class="status-tag tag-${escapeHtml(refEarn.status)}">${escapeHtml(refEarn.status)}</span>`
-                  }
-                </div>
-              `
-              : ''
-          }
-
-          ${
-            s.status === 'pending' || s.status === 'approved'
-              ? `
-                <div class="action-row">
-                  <a href="${escapeHtml(upiHref)}" class="btn-secondary-sm">Pay ${formatINR(s.payout_amount)}</a>
-                  <button type="button" class="btn-money-sm" data-open-pay="${escapeHtml(s.id)}">Mark paid</button>
-                  <button type="button" class="btn-danger-sm" data-review="${escapeHtml(s.id)}" data-action="reject">Reject</button>
-                </div>
-              `
-              : ''
-          }
-
-          ${
-            showUtr
-              ? `
-                <div class="utr-row">
-                  <input type="text" class="mono" id="utr-${escapeHtml(s.id)}" placeholder="Optional UTR #" />
-                  <button type="button" class="btn-money-sm" data-confirm-pay="${escapeHtml(s.id)}">Confirm</button>
-                  <button type="button" class="btn-ghost-sm" data-cancel-pay="1">Cancel</button>
-                </div>
-              `
-              : ''
-          }
-        </article>
-      `;
-    })
-    .join('');
-}
-
-function renderAdvertiserCampaigns() {
-  document.getElementById('count-adv-campaigns').textContent = String(state.myCampaigns.length);
-  const list = document.getElementById('adv-campaigns-list');
-  if (!list) return;
-
-  if (state.myCampaigns.length === 0) {
-    list.innerHTML = `
-      <div class="empty-state">
-        <strong>No ads yet</strong>
-        <span>You haven't published any ads on this account yet. Create one in the New ad tab.</span>
-      </div>
-    `;
-    return;
-  }
-
-  list.innerHTML = state.myCampaigns
-    .map((c) => {
-      const chips = Object.entries(c.networks || {})
-        .map(([netId, rate]) => {
-          const net = NETWORK_MAP[netId] || { name: netId, headlineName: netId };
-          return `<span class="net-chip-static">${socialIconHtml(netId)}<span>${escapeHtml(net.headlineName || net.name)}</span><span class="mono text-money">${formatINR(rate)}</span></span>`;
-        })
-        .join('');
-      const nextStatus = c.status === 'active' ? 'paused' : 'active';
-
-      return `
-        <article class="surface-card">
-          <div class="row-between">
-            <span class="card-hint">${escapeHtml(c.advertiser_name)} · ${relativeTime(c.created_at)}</span>
-            <span class="status-tag tag-${escapeHtml(c.status)}">${escapeHtml(c.status)}</span>
-          </div>
-          <h3 class="card-title">${escapeHtml(c.title)}</h3>
-
-          <div class="url-line">
-            <a href="${safeHref(c.target_url)}" target="_blank" rel="noopener noreferrer" class="mono">${escapeHtml(displayUrl(c.target_url))}</a>
-            <button type="button" class="quiet-link" data-copy="${escapeHtml(c.target_url)}">Copy</button>
-          </div>
-
-          <div class="net-chip-list">${chips}</div>
-
-          <div class="row-between" style="margin-top:4px">
-            <span class="card-hint">Left <strong class="mono">${formatINR(c.remaining_budget)}</strong> / <span class="mono">${formatINR(c.total_budget)}</span></span>
-            <div class="mini-actions">
-              <button type="button" class="btn-secondary-sm" data-edit-camp="${escapeHtml(c.id)}">Edit</button>
-              ${
-                c.status !== 'completed'
-                  ? `<button type="button" class="btn-ghost-sm" data-toggle-camp="${escapeHtml(c.id)}" data-next="${nextStatus}">${c.status === 'active' ? 'Pause' : 'Resume'}</button>`
-                  : ''
-              }
-            </div>
-          </div>
-        </article>
-      `;
-    })
-    .join('');
-}
-
 // ---------------- Event Wiring ----------------
 
 function wireEvents() {
@@ -1999,7 +1614,6 @@ function wireEvents() {
     btn.addEventListener('click', () => switchNavTab(btn.dataset.nav));
   });
 
-  document.getElementById('btn-adv-to-feed')?.addEventListener('click', () => switchNavTab('feed'));
   document.getElementById('btn-wallet-upi')?.addEventListener('click', () => {
     switchNavTab('me');
     setTimeout(() => document.getElementById('upi-id')?.focus(), 140);
@@ -2011,10 +1625,6 @@ function wireEvents() {
     const startBtn = e.target.closest('[data-start-job]');
     if (startBtn) {
       openJobFlow(startBtn.dataset.startJob, startBtn.dataset.jobNet);
-      return;
-    }
-    if (e.target.closest('[data-go-advertise]')) {
-      switchNavTab('advertise');
     }
   });
 
@@ -2412,22 +2022,14 @@ function wireEvents() {
   // Login Gate Buttons
   document.getElementById('btn-wallet-gate-login')?.addEventListener('click', () => {
     openAuthSheet({
-      tab: 'login',
-      note: 'Log in or sign up to view your posts, UPI payouts, and referral earnings.',
-    });
-  });
-  document.getElementById('btn-adv-gate-login')?.addEventListener('click', () => {
-    openAuthSheet({
-      tab: 'login',
-      hideSignupUpi: true,
-      note: 'Log in or sign up to create ads and manage payouts for your campaigns.',
+      note: 'Log in or create a free account to view your posts, UPI payouts, and referral earnings.',
     });
   });
 
   // ---------------- Profile / UPI / Auth Events ----------------
 
   document.getElementById('btn-me-auth')?.addEventListener('click', () => {
-    openAuthSheet({ tab: 'signup', note: '' });
+    openAuthSheet({ note: '' });
   });
   document.getElementById('btn-me-copy-ref')?.addEventListener('click', () => {
     if (state.profile?.referral_code) copyText(state.profile.referral_code, 'Invite code copied');
@@ -2442,12 +2044,7 @@ function wireEvents() {
       await store.signOut();
       clearLocalUserInputs();
       state.profile = null;
-      state.myCampaigns = [];
       state.mySubmissions = [];
-      state.submissions = [];
-      state.allReferralEarnings = [];
-      state.advSubmissionsLoaded = false;
-      state.editingCampaignId = null;
       state.referralSummary = { invited_count: 0, earned_amount: 0, paid_amount: 0, pending_amount: 0, earnings: [] };
       showToast('Logged out');
       await refreshData();
@@ -2522,7 +2119,7 @@ function wireEvents() {
       await resume();
     } else {
       showToast(welcomeMsg);
-      await refreshData({ includeAllSubmissions: state.navTab === 'advertise' });
+      await refreshData();
     }
   }
 
@@ -2546,199 +2143,6 @@ function wireEvents() {
     } finally {
       btn.disabled = false;
       btn.textContent = 'Continue →';
-    }
-  });
-
-  // ---------------- Advertiser Events ----------------
-
-  document.querySelectorAll('[data-adv-tab]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const next = btn.dataset.advTab;
-      if (state.advTab === next) return;
-      state.advTab = next;
-      renderNavAndScreens();
-      animatePanelReveal(document.getElementById(`adv-panel-${next}`));
-      if (state.advTab === 'payouts') refreshData({ includeAllSubmissions: true });
-    });
-  });
-
-  const advNetList = document.getElementById('adv-network-list');
-  advNetList?.addEventListener('change', (e) => {
-    const toggle = e.target.closest('[data-adv-net]');
-    if (!toggle) return;
-    const id = toggle.dataset.advNet;
-    if (toggle.checked) state.selectedAdvNetworks[id] = NETWORK_MAP[id].defaultRate;
-    else delete state.selectedAdvNetworks[id];
-    renderAdvertiserNetworkList();
-    renderBudgetLine();
-  });
-
-  advNetList?.addEventListener('input', (e) => {
-    const input = e.target.closest('[data-adv-rate]');
-    if (!input) return;
-    state.selectedAdvNetworks[input.dataset.advRate] = Number(input.value || 0);
-    renderBudgetLine();
-  });
-
-  document.getElementById('btn-nets-popular')?.addEventListener('click', () => {
-    state.selectedAdvNetworks = { instagram: 120, x: 65, youtube: 240, linkedin: 110 };
-    renderAdvertiserNetworkList();
-    renderBudgetLine();
-  });
-  document.getElementById('btn-nets-clear')?.addEventListener('click', () => {
-    state.selectedAdvNetworks = {};
-    renderAdvertiserNetworkList();
-    renderBudgetLine();
-  });
-
-  document.getElementById('adv-budget')?.addEventListener('input', renderBudgetLine);
-  document.querySelectorAll('[data-budget]').forEach((chip) => {
-    chip.addEventListener('click', () => {
-      document.getElementById('adv-budget').value = chip.dataset.budget;
-      renderBudgetLine();
-    });
-  });
-
-  document.getElementById('btn-cancel-edit')?.addEventListener('click', () => {
-    cancelEditingCampaign();
-    state.advTab = 'campaigns';
-    renderNavAndScreens();
-  });
-
-  document.getElementById('advertiser-form')?.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const form = e.currentTarget;
-
-    const doSaveCampaign = async () => {
-      const btn = document.getElementById('btn-create-campaign');
-      btn.disabled = true;
-      try {
-        const payload = {
-          advertiser_name: form.advertiser_name.value,
-          title: form.title.value,
-          target_url: form.target_url.value,
-          brief: form.brief.value,
-          generation_prompt: form.generation_prompt.value,
-          networks: { ...state.selectedAdvNetworks },
-          total_budget: Number(form.total_budget.value),
-        };
-        if (state.editingCampaignId) {
-          const updated = await store.updateCampaign(state.editingCampaignId, payload);
-          cancelEditingCampaign();
-          state.advTab = 'campaigns';
-          showToast(`Saved "${updated.title}"`);
-        } else {
-          const created = await store.createCampaign(payload);
-          form.reset();
-          document.getElementById('adv-budget').value = '5000';
-          state.selectedAdvNetworks = { instagram: 120, x: 65, youtube: 240 };
-          state.advTab = 'campaigns';
-          showToast(`Published "${created.title}"`);
-        }
-        await refreshData();
-      } catch (err) {
-        showToast(err.message, 'error');
-      } finally {
-        btn.disabled = false;
-      }
-    };
-
-    if (!store.isAuthenticated()) {
-      openAuthSheet({
-        tab: 'signup',
-        hideSignupUpi: true,
-        note: 'Sign up or log in to publish your ad.',
-        onAuthed: doSaveCampaign,
-      });
-      return;
-    }
-
-    await doSaveCampaign();
-  });
-
-  document.getElementById('adv-sub-filters')?.addEventListener('click', (e) => {
-    const chip = e.target.closest('[data-status]');
-    if (!chip) return;
-    state.advSubFilter = chip.dataset.status;
-    document.querySelectorAll('#adv-sub-filters .chip').forEach((c) => c.classList.toggle('active', c === chip));
-    renderAdvertiserPayouts();
-  });
-
-  document.getElementById('adv-submissions-list')?.addEventListener('click', async (e) => {
-    const copyBtn = e.target.closest('[data-copy]');
-    if (copyBtn) {
-      copyText(copyBtn.dataset.copy, 'UPI copied');
-      return;
-    }
-    const openPay = e.target.closest('[data-open-pay]');
-    if (openPay) {
-      state.payingSubmissionId = openPay.dataset.openPay;
-      renderAdvertiserPayouts();
-      document.getElementById(`utr-${state.payingSubmissionId}`)?.focus();
-      return;
-    }
-    if (e.target.closest('[data-cancel-pay]')) {
-      state.payingSubmissionId = null;
-      renderAdvertiserPayouts();
-      return;
-    }
-    const confirmPay = e.target.closest('[data-confirm-pay]');
-    if (confirmPay) {
-      const id = confirmPay.dataset.confirmPay;
-      const utr = document.getElementById(`utr-${id}`)?.value || '';
-      try {
-        await store.reviewSubmission(id, 'pay', utr);
-        state.payingSubmissionId = null;
-        showToast('Marked paid');
-        await refreshData({ includeAllSubmissions: true });
-      } catch (err) {
-        showToast(err.message, 'error');
-      }
-      return;
-    }
-    const payRefBtn = e.target.closest('[data-pay-ref]');
-    if (payRefBtn) {
-      try {
-        await store.payReferralEarning(payRefBtn.dataset.payRef);
-        showToast('Referral 0.5% marked paid');
-        await refreshData({ includeAllSubmissions: true });
-      } catch (err) {
-        showToast(err.message, 'error');
-      }
-      return;
-    }
-    const revBtn = e.target.closest('[data-review]');
-    if (revBtn) {
-      try {
-        await store.reviewSubmission(revBtn.dataset.review, revBtn.dataset.action);
-        showToast('Updated');
-        await refreshData({ includeAllSubmissions: true });
-      } catch (err) {
-        showToast(err.message, 'error');
-      }
-    }
-  });
-
-  document.getElementById('adv-campaigns-list')?.addEventListener('click', async (e) => {
-    const copyBtn = e.target.closest('[data-copy]');
-    if (copyBtn) {
-      copyText(copyBtn.dataset.copy, 'Link copied');
-      return;
-    }
-    const editBtn = e.target.closest('[data-edit-camp]');
-    if (editBtn) {
-      startEditingCampaign(editBtn.dataset.editCamp);
-      return;
-    }
-    const toggleBtn = e.target.closest('[data-toggle-camp]');
-    if (toggleBtn) {
-      try {
-        await store.updateCampaignStatus(toggleBtn.dataset.toggleCamp, toggleBtn.dataset.next);
-        showToast(`Ad ${toggleBtn.dataset.next}`);
-        await refreshData();
-      } catch (err) {
-        showToast(err.message, 'error');
-      }
     }
   });
 }
@@ -2772,7 +2176,7 @@ async function boot() {
       lastHydratedProfile = '';
       renderAuthUI();
       if (!state.pendingAfterAuth) {
-        refreshData({ includeAllSubmissions: state.navTab === 'advertise' });
+        refreshData();
       }
     }
   });
