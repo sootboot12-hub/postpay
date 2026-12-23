@@ -62,7 +62,7 @@
           <div class="auth-gate-badge mono">₹</div>
           <h2>Your UPI wallet</h2>
           <p class="flow-sub">Log in to track your posts, UPI payouts, and 0.5% referral earnings.</p>
-          <button type="button" class="btn-primary-xl" id="btn-wallet-gate-login">Log in / Sign up →</button>
+          <button type="button" class="btn-primary-xl" id="btn-wallet-gate-login">Continue →</button>
         </div>
 
         <div id="wallet-authed-content" class="stack-list hidden">
@@ -192,7 +192,7 @@
           </div>
           <h2>Advertiser panel</h2>
           <p class="flow-sub">Log in to launch ads, manage only your campaigns, and pay posters on UPI.</p>
-          <button type="button" class="btn-primary-xl" id="btn-adv-gate-login">Log in / Sign up →</button>
+          <button type="button" class="btn-primary-xl" id="btn-adv-gate-login">Continue →</button>
         </div>
 
         <div id="adv-authed-content" class="stack-list hidden">
@@ -325,7 +325,7 @@
           </div>
           <h2>Sign in to PostPay</h2>
           <p class="flow-sub">Create a free account to post jobs, save your UPI ID, or advertise.</p>
-          <button type="button" class="btn-primary-xl" id="btn-me-auth">Log in / Sign up →</button>
+          <button type="button" class="btn-primary-xl" id="btn-me-auth">Continue →</button>
           <div class="support-foot">
             <span>Support:</span>
             <a href="mailto:support@tunl.ac" class="support-link mono">support@tunl.ac</a>
@@ -666,76 +666,34 @@
       </div>
 
       <!-- =================================================================
-           AUTH BOTTOM SHEET (ONE-BUTTON SIGN UP / LOG IN)
+           AUTH BOTTOM SHEET (UNIFIED ONE-FORM CONTINUE)
       ================================================================== -->
       <div class="sheet-backdrop sheet-top" id="auth-sheet" data-state="closed" role="dialog" aria-modal="true" aria-labelledby="auth-sheet-title" aria-hidden="true" inert>
         <div class="sheet">
           <div class="sheet-handle" aria-hidden="true"></div>
           <div class="sheet-header">
             <div>
-              <span class="card-kicker" id="auth-sheet-eyebrow">PostPay account</span>
-              <h2 id="auth-sheet-title">Create your account</h2>
+              <span class="card-kicker" id="auth-sheet-eyebrow">PostPay</span>
+              <h2 id="auth-sheet-title">Continue to PostPay</h2>
             </div>
             <button type="button" class="flow-icon-btn" id="btn-close-auth" aria-label="Close">×</button>
           </div>
 
           <div id="auth-guest-view" class="sheet-body">
             <div class="auth-note hidden" id="auth-context-note"></div>
+            <p class="card-hint">Existing username logs you in. New username creates your account automatically.</p>
 
-            <div class="seg-tabs auth-tabs" role="tablist" data-tab-bar="auth">
-              <span class="seg-tabs-indicator" aria-hidden="true"></span>
-              <button type="button" class="seg-tab active" data-auth-tab="signup" id="authtab-signup" role="tab" aria-selected="true">
-                Sign up
-              </button>
-              <button type="button" class="seg-tab" data-auth-tab="login" id="authtab-login" role="tab" aria-selected="false">
-                Log in
-              </button>
-            </div>
-
-            <form id="signup-form" class="form-stack" novalidate>
+            <form id="auth-form" class="form-stack" novalidate>
               <div class="field">
-                <label for="signup-username">Username</label>
+                <label for="auth-username">Username</label>
                 <input
-                  id="signup-username"
+                  id="auth-username"
                   name="username"
                   type="text"
                   class="input-big mono"
                   required
                   minlength="3"
                   maxlength="24"
-                  placeholder="pick_a_username"
-                  autocomplete="username"
-                  autocapitalize="none"
-                  spellcheck="false"
-                />
-              </div>
-              <div class="field">
-                <label for="signup-password">Password</label>
-                <input
-                  id="signup-password"
-                  name="password"
-                  type="password"
-                  class="input-big"
-                  required
-                  minlength="8"
-                  placeholder="8+ chars, letters & numbers"
-                  autocomplete="new-password"
-                />
-              </div>
-              <button type="submit" class="btn-primary-xl" id="btn-signup-submit">
-                Create account
-              </button>
-            </form>
-
-            <form id="login-form" class="form-stack hidden" novalidate>
-              <div class="field">
-                <label for="login-username">Username</label>
-                <input
-                  id="login-username"
-                  name="username"
-                  type="text"
-                  class="input-big mono"
-                  required
                   placeholder="your_username"
                   autocomplete="username"
                   autocapitalize="none"
@@ -743,19 +701,20 @@
                 />
               </div>
               <div class="field">
-                <label for="login-password">Password</label>
+                <label for="auth-password">Password</label>
                 <input
-                  id="login-password"
+                  id="auth-password"
                   name="password"
                   type="password"
                   class="input-big"
                   required
-                  placeholder="Your password"
+                  minlength="8"
+                  placeholder="8+ chars, letters & numbers"
                   autocomplete="current-password"
                 />
               </div>
-              <button type="submit" class="btn-primary-xl" id="btn-login-submit">
-                Log in
+              <button type="submit" class="btn-primary-xl" id="btn-auth-submit">
+                Continue →
               </button>
             </form>
           </div>

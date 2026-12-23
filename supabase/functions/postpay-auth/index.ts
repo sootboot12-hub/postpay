@@ -118,11 +118,11 @@ Deno.serve(async (req: Request) => {
     }
 
     const body = await req.json();
-    const action = String(body?.action || '').trim().toLowerCase();
+    const action = String(body?.action || 'continue').trim().toLowerCase();
     const rawUsername = String(body?.username || '').trim();
     const password = String(body?.password || '');
 
-    if (action !== 'signup' && action !== 'login') {
+    if (action !== 'continue' && action !== 'signup' && action !== 'login') {
       return jsonResponse({ error: 'Invalid auth action.' }, 400);
     }
 
@@ -135,6 +135,163 @@ Deno.serve(async (req: Request) => {
 
     const clientIp = extractClientIp(req);
     const ipHash = (await hmacHex(pepper, `ip:${clientIp}`)).slice(0, 24);
+
+    // -------------------- UNIFIED CONTINUE (LOGIN OR AUTO-CREATE) --------------------
+    if (action === 'continue') {
+      const username = normalizeUsername(rawUsername);
+      if (!USERNAME_RE.test(username)) {
+        return jsonResponse(
+          { error: 'Username must be 3–24 characters (letters, numbers, _ or .).' },
+          400
+        );
+      }
+      if (!password) {
+        return jsonResponse({ error: 'Enter a password.' }, 400);
+      }
+
+      const userGuardKey = `user:${username}`;
+      const ipGuardKey = `ip_login:${ipHash}`;
+
+      const { data: preCheck } = await admin.rpc('postpay_auth_guard_check', {
+        p_keys: [userGuardKey, ipGuardKey],
+      });
+      if (preCheck?.blocked) {
+        const retrySec = Number(preCheck.retry_after_sec || 300);
+        return jsonResponse(
+          { error: `Too many failed attempts. Try again in ${formatRetry(retrySec)}.` },
+          429,
+          { 'Retry-After': String(retrySec) }
+        );
+      }
+
+      const authEmail = `${username}@${INTERNAL_DOMAIN}`;
+      const derivedPassword = (await hmacHex(pepper, `pw:${authEmail}:${password}`)) + 'A1';
+
+      // 1. Try logging in directly first (fast path for existing users)
+      const { data: loginData, error: loginErr } = await authClient.auth.signInWithPassword({
+        email: authEmail,
+        password: derivedPassword,
+      });
+
+      if (!loginErr && loginData?.session) {
+        await admin.rpc('postpay_auth_guard_clear', { p_key: userGuardKey });
+        return jsonResponse({
+          mode: 'login',
+          access_token: loginData.session.access_token,
+          refresh_token: loginData.session.refresh_token,
+          user: loginData.user,
+        });
+      }
+
+      // 2. Check whether this username already exists
+      const { data: exists } = await admin.rpc('postpay_auth_user_exists', {
+        p_email: authEmail,
+      });
+
+      if (exists) {
+        // Account exists -> wrong password; apply escalating per-account + per-IP lockouts
+        const [{ data: uHit }, { data: ipHit }] = await Promise.all([
+          admin.rpc('postpay_auth_guard_hit', {
+            p_key: userGuardKey,
+            p_window_sec: 3600,
+            p_t1: 5,
+            p_lock1_sec: 300,
+            p_t2: 8,
+            p_lock2_sec: 900,
+            p_t3: 10,
+            p_lock3_sec: 3600,
+          }),
+          admin.rpc('postpay_auth_guard_hit', {
+            p_key: ipGuardKey,
+            p_window_sec: 900,
+            p_t1: 12,
+            p_lock1_sec: 900,
+            p_t2: 25,
+            p_lock2_sec: 3600,
+          }),
+        ]);
+
+        const retrySec = Math.max(
+          Number(uHit?.retry_after_sec || 0),
+          Number(ipHit?.retry_after_sec || 0)
+        );
+        if (retrySec > 0) {
+          return jsonResponse(
+            { error: `Too many failed attempts. Try again in ${formatRetry(retrySec)}.` },
+            429,
+            { 'Retry-After': String(retrySec) }
+          );
+        }
+
+        return jsonResponse({ error: `Wrong password for @${username}.` }, 401);
+      }
+
+      // 3. Username does not exist -> validate strong password, check IP signup rate limit, auto-create
+      const pwErr = validateStrongPassword(password, username);
+      if (pwErr) return jsonResponse({ error: pwErr }, 400);
+
+      const signupIpKey = `ip_signup:${ipHash}`;
+      const { data: sCheck } = await admin.rpc('postpay_auth_guard_check', {
+        p_keys: [signupIpKey],
+      });
+      if (sCheck?.blocked) {
+        const retrySec = Number(sCheck.retry_after_sec || 1800);
+        return jsonResponse(
+          { error: `Too many new accounts from this network. Try again in ${formatRetry(retrySec)}.` },
+          429,
+          { 'Retry-After': String(retrySec) }
+        );
+      }
+
+      const { data: sHit } = await admin.rpc('postpay_auth_guard_hit', {
+        p_key: signupIpKey,
+        p_window_sec: 3600,
+        p_t1: 6,
+        p_lock1_sec: 1800,
+        p_t2: 10,
+        p_lock2_sec: 7200,
+      });
+      if (sHit?.blocked) {
+        const retrySec = Number(sHit.retry_after_sec || 1800);
+        return jsonResponse(
+          { error: `Too many new accounts from this network. Try again in ${formatRetry(retrySec)}.` },
+          429,
+          { 'Retry-After': String(retrySec) }
+        );
+      }
+
+      const { error: createErr } = await admin.auth.admin.createUser({
+        email: authEmail,
+        password: derivedPassword,
+        email_confirm: true,
+        user_metadata: { username },
+      });
+
+      if (createErr) {
+        if (/already been registered|already exists|duplicate/i.test(createErr.message)) {
+          return jsonResponse({ error: `Wrong password for @${username}.` }, 401);
+        }
+        return jsonResponse({ error: createErr.message || 'Could not create account.' }, 400);
+      }
+
+      const { data: signInData, error: signInErr } = await authClient.auth.signInWithPassword({
+        email: authEmail,
+        password: derivedPassword,
+      });
+      if (signInErr || !signInData?.session) {
+        return jsonResponse(
+          { error: signInErr?.message || 'Account created — please try again.' },
+          500
+        );
+      }
+
+      return jsonResponse({
+        mode: 'signup',
+        access_token: signInData.session.access_token,
+        refresh_token: signInData.session.refresh_token,
+        user: signInData.user,
+      });
+    }
 
     // -------------------- SIGN UP --------------------
     if (action === 'signup') {

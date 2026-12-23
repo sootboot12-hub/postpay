@@ -117,11 +117,25 @@ begin
 end;
 $$;
 
+create or replace function public.postpay_auth_user_exists(p_email text)
+returns boolean
+language sql
+stable
+security definer
+set search_path = auth, public
+as $$
+  select exists(
+    select 1 from auth.users where lower(email) = lower(trim(coalesce(p_email, '')))
+  );
+$$;
+
 revoke all on table public.postpay_auth_guards from public, anon, authenticated;
 revoke all on function public.postpay_auth_guard_check(text[]) from public, anon, authenticated;
 revoke all on function public.postpay_auth_guard_hit(text, int, int, int, int, int, int, int) from public, anon, authenticated;
 revoke all on function public.postpay_auth_guard_clear(text) from public, anon, authenticated;
+revoke all on function public.postpay_auth_user_exists(text) from public, anon, authenticated;
 
 grant execute on function public.postpay_auth_guard_check(text[]) to service_role;
 grant execute on function public.postpay_auth_guard_hit(text, int, int, int, int, int, int, int) to service_role;
 grant execute on function public.postpay_auth_guard_clear(text) to service_role;
+grant execute on function public.postpay_auth_user_exists(text) to service_role;

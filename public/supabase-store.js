@@ -442,6 +442,39 @@ export class PostPayStore {
     return data;
   }
 
+  async continueWithPassword({ username, password }) {
+    if (!this.supabase) throw new Error('Service is unavailable.');
+    const cleanUser = normalizeUsername(username);
+    const cleanPassword = String(password || '');
+
+    if (!isValidUsername(cleanUser)) {
+      throw new Error('Username must be 3–24 characters (letters, numbers, _ or .).');
+    }
+    if (!cleanPassword) {
+      throw new Error('Enter your password.');
+    }
+
+    this._suppressAuthEmit = true;
+    try {
+      const payload = await this._invokeAuthGateway('continue', cleanUser, cleanPassword);
+      const { data: sessData, error: sessErr } = await this.supabase.auth.setSession({
+        access_token: payload.access_token,
+        refresh_token: payload.refresh_token,
+      });
+      if (sessErr) throw new Error(sessErr.message);
+      const u = sessData?.user || payload.user || null;
+      this.user = isRealSupabaseUser(u) ? u : null;
+      return {
+        user: this.user,
+        session: sessData?.session || null,
+        mode: payload.mode === 'signup' ? 'signup' : 'login',
+      };
+    } finally {
+      this._suppressAuthEmit = false;
+      this.emitChange('auth');
+    }
+  }
+
   async signUp({ username, password }) {
     if (!this.supabase) throw new Error('Service is unavailable.');
     const cleanUser = normalizeUsername(username);

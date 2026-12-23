@@ -1420,10 +1420,8 @@ function clearLocalUserInputs() {
     'upi-id',
     'sheet-upi-name',
     'sheet-upi-id',
-    'signup-username',
-    'signup-password',
-    'login-username',
-    'login-password',
+    'auth-username',
+    'auth-password',
     'claim-ref-input',
   ]) {
     const el = document.getElementById(id);
@@ -1431,19 +1429,16 @@ function clearLocalUserInputs() {
   }
 }
 
-function openAuthSheet({ tab = 'signup', note = '', onAuthed = null } = {}) {
+function openAuthSheet({ note = '', onAuthed = null } = {}) {
   state.authOpen = true;
-  state.authTab = tab;
   state.authContextNote = note;
   state.pendingAfterAuth = typeof onAuthed === 'function' ? onAuthed : null;
 
   renderAuthUI();
   setOverlayOpen(document.getElementById('auth-sheet'), true);
-  requestAnimationFrame(() => syncTabIndicator(document.querySelector('[data-tab-bar="auth"]'), false));
 
   setTimeout(() => {
-    const target = document.getElementById(state.authTab === 'login' ? 'login-username' : 'signup-username');
-    target?.focus();
+    document.getElementById('auth-username')?.focus();
   }, 80);
 }
 
@@ -1486,24 +1481,12 @@ function renderAuthUI() {
     if (meRef) meRef.textContent = refCode;
   }
 
-  // Auth sheet tabs & note
-  const title = document.getElementById('auth-sheet-title');
-  if (title) title.textContent = state.authTab === 'login' ? 'Log in to PostPay' : 'Create your account';
+  // Auth sheet note
   const noteEl = document.getElementById('auth-context-note');
   if (noteEl) {
     noteEl.textContent = state.authContextNote;
     noteEl.classList.toggle('hidden', !state.authContextNote);
   }
-
-  const signupTab = document.getElementById('authtab-signup');
-  const loginTab = document.getElementById('authtab-login');
-  signupTab?.classList.toggle('active', state.authTab === 'signup');
-  signupTab?.setAttribute('aria-selected', String(state.authTab === 'signup'));
-  loginTab?.classList.toggle('active', state.authTab === 'login');
-  loginTab?.setAttribute('aria-selected', String(state.authTab === 'login'));
-  document.getElementById('signup-form')?.classList.toggle('hidden', state.authTab !== 'signup');
-  document.getElementById('login-form')?.classList.toggle('hidden', state.authTab !== 'login');
-  requestAnimationFrame(() => syncTabIndicator(document.querySelector('[data-tab-bar="auth"]'), true));
 }
 
 let lastHydratedProfile = '';
@@ -2555,18 +2538,10 @@ function wireEvents() {
     await doSaveUpi();
   });
 
-  // Auth Sheet
+  // Auth Sheet (Unified Continue: auto-create or log in)
   document.getElementById('btn-close-auth')?.addEventListener('click', () => closeAuthSheet());
   document.getElementById('auth-sheet')?.addEventListener('click', (e) => {
     if (e.target.id === 'auth-sheet') closeAuthSheet();
-  });
-  document.querySelectorAll('[data-auth-tab]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      state.authTab = btn.dataset.authTab;
-      renderAuthUI();
-      const target = document.getElementById(state.authTab === 'login' ? 'login-username' : 'signup-username');
-      target?.focus();
-    });
   });
 
   async function finishAuthSuccess(welcomeMsg) {
@@ -2581,38 +2556,26 @@ function wireEvents() {
     }
   }
 
-  document.getElementById('signup-form')?.addEventListener('submit', async (e) => {
+  document.getElementById('auth-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const form = e.currentTarget;
-    const btn = document.getElementById('btn-signup-submit');
+    const btn = document.getElementById('btn-auth-submit');
     btn.disabled = true;
+    btn.textContent = 'Checking...';
     try {
-      await store.signUp({
+      const res = await store.continueWithPassword({
         username: form.username.value,
         password: form.password.value,
       });
       form.password.value = '';
-      await finishAuthSuccess(`Welcome @${store.getUsername()}`);
+      const uname = store.getUsername();
+      const msg = res.mode === 'signup' ? `Account @${uname} created` : `Welcome back @${uname}`;
+      await finishAuthSuccess(msg);
     } catch (err) {
       showToast(err.message, 'error');
     } finally {
       btn.disabled = false;
-    }
-  });
-
-  document.getElementById('login-form')?.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const form = e.currentTarget;
-    const btn = document.getElementById('btn-login-submit');
-    btn.disabled = true;
-    try {
-      await store.signIn({ username: form.username.value, password: form.password.value });
-      form.password.value = '';
-      await finishAuthSuccess(`Logged in as @${store.getUsername()}`);
-    } catch (err) {
-      showToast(err.message, 'error');
-    } finally {
-      btn.disabled = false;
+      btn.textContent = 'Continue →';
     }
   });
 
