@@ -1666,6 +1666,64 @@ select {
   margin-top: 2px;
 }
 
+.wallet-match-pill {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: var(--r-sm);
+  background: rgba(22, 217, 122, 0.08);
+  border: 1px solid var(--money-line);
+  font-size: 13px;
+  color: var(--ink);
+}
+
+.wallet-match-pill.is-warn {
+  background: var(--amber-tint);
+  border-color: var(--amber-line);
+}
+
+.wallet-pick-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.wallet-pick-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.wallet-pick-pill {
+  border: 1px solid var(--border-strong);
+  background: var(--surface-2);
+  color: var(--ink);
+  border-radius: var(--r-pill);
+  padding: 8px 13px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  transition:
+    border-color var(--duration-quick) var(--ease-out),
+    background-color var(--duration-quick) var(--ease-out),
+    transform var(--press-dur) var(--press-ease);
+}
+
+.wallet-pick-pill.is-selected {
+  border-color: var(--money);
+  background: var(--money-tint);
+  color: var(--money);
+}
+
+.wallet-pick-pill:active {
+  transform: scale(0.96);
+}
+
 /* Sliding Segmented Tabs (transitions.dev 16-tabs-sliding) */
 .seg-tabs {
   position: relative;

@@ -161,6 +161,15 @@ export function matchesNetworkHost(networkId, urlStr) {
   return net.hosts.some((h) => host === h || host.endsWith('.' + h));
 }
 
+export function detectNetworkFromUrl(urlStr) {
+  if (!isValidHttpUrl(urlStr)) return null;
+  const host = new URL(urlStr).hostname.toLowerCase().replace(/^www\./, '');
+  for (const net of SOCIAL_NETWORKS) {
+    if (net.hosts.some((h) => host === h || host.endsWith('.' + h))) return net.id;
+  }
+  return null;
+}
+
 export function normalizePostUrl(urlStr) {
   const raw = String(urlStr || '').trim();
   if (!isValidHttpUrl(raw)) return '';
@@ -987,6 +996,28 @@ export class PostPayStore {
     }
     if (!data || !data.post_text) {
       throw new Error(data?.error || 'Could not generate a draft right now.');
+    }
+    return data;
+  }
+
+  async matchPostUrl(postUrl) {
+    this._requireAuth('Log in to check your post link.');
+    const cleanUrl = String(postUrl || '').trim();
+    if (!isValidHttpUrl(cleanUrl)) {
+      throw new Error('Paste a valid post link starting with https://');
+    }
+    const { data, error } = await this.supabase.functions.invoke('postpay-match-post', {
+      body: { post_url: cleanUrl },
+    });
+    if (error) {
+      let detail = error.message || 'Could not inspect link.';
+      try {
+        if (error.context && typeof error.context.json === 'function') {
+          const ctxBody = await error.context.json();
+          if (ctxBody?.error) detail = ctxBody.error;
+        }
+      } catch {}
+      throw new Error(detail);
     }
     return data;
   }

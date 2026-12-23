@@ -5,6 +5,7 @@ import {
   isValidHttpUrl,
   isValidUpiId,
   matchesNetworkHost,
+  detectNetworkFromUrl,
   normalizePostUrl,
   normalizeReferralCode,
 } from './supabase-store.js';
@@ -64,6 +65,10 @@ const state = {
   flowCopiedDraft: true,
   flowLastSubmitted: null,
   walletSelectedJobKey: '',
+  walletMatchedJob: null,
+  walletCandidates: [],
+  walletMatchStatus: 'idle', // 'idle' | 'checking' | 'matched' | 'single' | 'last_job' | 'manual' | 'ambiguous' | 'no_match_in_post' | 'own_ad' | 'unsupported_host' | 'no_open_jobs' | 'duplicate'
+  walletShowPicker: false,
   walletDuplicateErr: '',
   walletDupCheckSeq: 0,
   aiVariation: 0,
@@ -1369,6 +1374,7 @@ function switchNavTab(tabName) {
 
 function clearLocalUserInputs() {
   lastHydratedProfile = '';
+  resetWalletMatch();
   for (const id of [
     'upi-id',
     'sheet-upi-id',
@@ -1511,40 +1517,90 @@ function getAllOpenJobs() {
       });
     }
   }
-  // Prefer jobs the user can submit to first, then highest payout
   list.sort((a, b) => Number(a.isOwnAd) - Number(b.isOwnAd) || b.rate - a.rate);
   return list;
 }
 
-function getSelectedWalletJob() {
-  const jobs = getAllOpenJobs();
-  if (jobs.length === 0) return null;
-  const sel = document.getElementById('wallet-job-select');
-  const wanted = sel?.value || state.walletSelectedJobKey || readLastJobKey();
-  return jobs.find((j) => j.key === wanted) || jobs[0];
+function getOpenJobsForNetwork(networkId) {
+  return getAllOpenJobs().filter((j) => j.networkId === networkId);
 }
 
-let walletDupTimer = null;
-function updateWalletSubmitState() {
+function resetWalletMatch() {
+  state.walletMatchedJob = null;
+  state.walletCandidates = [];
+  state.walletMatchStatus = 'idle';
+  state.walletShowPicker = false;
+  state.walletDuplicateErr = '';
+}
+
+function renderWalletMatchUI() {
   const urlInput = document.getElementById('wallet-post-url');
   const hint = document.getElementById('wallet-url-hint');
   const btn = document.getElementById('btn-wallet-submit-post');
   const payEl = document.getElementById('wallet-submit-pay');
   const upiWrap = document.getElementById('wallet-upi-inline-field');
+  const matchPill = document.getElementById('wallet-match-pill');
+  const matchLabel = document.getElementById('wallet-match-label');
+  const switchBtn = document.getElementById('btn-wallet-switch-job');
+  const pickWrap = document.getElementById('wallet-pick-wrap');
+  const pickLabel = document.getElementById('wallet-pick-label');
+  const pickPills = document.getElementById('wallet-pick-pills');
   if (!urlInput || !hint || !btn) return;
 
-  const job = getSelectedWalletJob();
-  const net = job ? NETWORK_MAP[job.networkId] : null;
-  const payStr = job ? formatINR(job.rate) : '₹';
-
-  if (payEl) payEl.textContent = job ? `${payStr} on UPI` : '';
-  if (net) urlInput.placeholder = net.placeholder || 'https://...';
-  if (upiWrap) upiWrap.classList.toggle('hidden', hasSavedUpi());
-
-  clearTimeout(walletDupTimer);
-  state.walletDuplicateErr = '';
-
   const urlVal = urlInput.value.trim();
+  const job = state.walletMatchedJob;
+  const candidates = state.walletCandidates || [];
+  const status = state.walletMatchStatus;
+  const payStr = job ? formatINR(job.rate) : '';
+
+  if (payEl) payEl.textContent = payStr ? `${payStr} on UPI` : '';
+  if (upiWrap) upiWrap.classList.toggle('hidden', hasSavedUpi() || !urlVal);
+
+  // Auto-matched job pill
+  if (matchPill && matchLabel) {
+    const showMatchPill = Boolean(job && urlVal && status !== 'duplicate');
+    matchPill.classList.toggle('hidden', !showMatchPill);
+    matchPill.classList.toggle('is-warn', Boolean(job?.isOwnAd));
+    if (showMatchPill) {
+      const net = NETWORK_MAP[job.networkId] || { name: job.networkId, headlineName: job.networkId };
+      const prefix =
+        status === 'matched'
+          ? 'Auto-matched:'
+          : status === 'own_ad'
+            ? 'Your ad:'
+            : 'Job:';
+      matchLabel.innerHTML = `${socialIconHtml(job.networkId)}<span>${prefix} <strong>${escapeHtml(job.campaign.advertiser_name)}</strong> · ${escapeHtml(net.headlineName || net.name)} · <span class="mono text-money">${escapeHtml(formatINR(job.rate))}</span></span>`;
+    }
+    if (switchBtn) {
+      switchBtn.classList.toggle('hidden', candidates.length <= 1);
+      switchBtn.textContent = state.walletShowPicker ? 'Hide' : 'Switch';
+    }
+  }
+
+  // Tie-breaker / switch pills (ONLY when ambiguous, no link found in post, or user tapped Switch)
+  if (pickWrap && pickPills) {
+    const showPicker =
+      Boolean(urlVal) &&
+      candidates.length > 0 &&
+      (state.walletShowPicker || status === 'ambiguous' || status === 'no_match_in_post');
+    pickWrap.classList.toggle('hidden', !showPicker);
+    if (showPicker) {
+      if (pickLabel) {
+        pickLabel.textContent =
+          status === 'no_match_in_post'
+            ? 'Or pick the job manually:'
+            : 'Tap which job this post is for:';
+      }
+      pickPills.innerHTML = candidates
+        .map((c) => {
+          const sel = job && job.key === c.key;
+          return `<button type="button" class="wallet-pick-pill ${sel ? 'is-selected' : ''}" data-wallet-pick="${escapeHtml(c.key)}">${socialIconHtml(c.networkId)}<span>${escapeHtml(c.campaign.advertiser_name)}</span><span class="mono">${escapeHtml(formatINR(c.rate))}</span>${c.isOwnAd ? '<span class="card-hint">(yours)</span>' : ''}</button>`;
+        })
+        .join('');
+    }
+  }
+
+  // Hint + Primary Button state
   if (!urlVal) {
     hint.textContent = 'Make sure the post is public.';
     hint.className = 'card-hint';
@@ -1553,50 +1609,239 @@ function updateWalletSubmitState() {
     return;
   }
 
-  const localDup = isValidHttpUrl(urlVal) ? findLocalDuplicateSubmission(urlVal) : null;
-  if (localDup) {
-    state.walletDuplicateErr = `Already submitted (${localDup.status}) — same link cannot be paid twice.`;
-    hint.textContent = state.walletDuplicateErr;
+  if (status === 'duplicate') {
+    hint.textContent = state.walletDuplicateErr || 'Already submitted — same link cannot be paid twice.';
     hint.className = 'card-hint text-danger';
     btn.disabled = true;
     btn.textContent = 'Already submitted';
     return;
   }
 
-  btn.disabled = false;
-  if (isValidHttpUrl(urlVal)) {
-    if (net && !matchesNetworkHost(net.id, urlVal)) {
-      hint.textContent = `Heads up: doesn't look like a ${net.headlineName || net.name} link.`;
-      hint.className = 'card-hint text-amber';
-    } else {
-      hint.textContent = 'Looks good! Tap below to claim on UPI.';
-      hint.className = 'card-hint text-money';
-    }
-    btn.textContent = `Submit & earn ${payStr} ✓`;
-
-    const seq = ++state.walletDupCheckSeq;
-    walletDupTimer = setTimeout(async () => {
-      const remoteDup = await store.checkDuplicatePostUrl(urlVal);
-      if (seq !== state.walletDupCheckSeq) return;
-      if (remoteDup) {
-        state.walletDuplicateErr = `Already submitted (${remoteDup.status}) — same link cannot be paid twice.`;
-        hint.textContent = state.walletDuplicateErr;
-        hint.className = 'card-hint text-danger';
-        btn.disabled = true;
-        btn.textContent = 'Already submitted';
-      }
-    }, 260);
-  } else {
+  if (!isValidHttpUrl(urlVal)) {
     hint.textContent = 'Paste the full link starting with https://';
     hint.className = 'card-hint';
-    btn.textContent = `Submit & earn ${payStr} ✓`;
+    btn.disabled = false;
+    btn.textContent = 'Submit link';
+    return;
   }
+
+  if (status === 'unsupported_host') {
+    hint.textContent = 'Paste a public link from Reddit, X, Instagram, YouTube, LinkedIn, Facebook, Threads, or Telegram.';
+    hint.className = 'card-hint text-amber';
+    btn.disabled = true;
+    btn.textContent = 'Unsupported link';
+    return;
+  }
+
+  if (status === 'no_open_jobs') {
+    const det = detectNetworkFromUrl(urlVal);
+    const detName = det ? NETWORK_MAP[det]?.headlineName || det : 'that app';
+    const openNets = [...new Set(getAllOpenJobs().map((j) => NETWORK_MAP[j.networkId]?.headlineName || j.networkId))];
+    hint.textContent = openNets.length
+      ? `No open ${detName} jobs right now — open jobs are on ${openNets.join(', ')}.`
+      : 'No open jobs right now.';
+    hint.className = 'card-hint text-amber';
+    btn.disabled = true;
+    btn.textContent = `No open ${detName} jobs`;
+    return;
+  }
+
+  if (status === 'checking') {
+    hint.textContent = 'Checking your post to match the job...';
+    hint.className = 'card-hint';
+    btn.disabled = true;
+    btn.textContent = 'Checking post...';
+    return;
+  }
+
+  if (status === 'own_ad' || job?.isOwnAd) {
+    hint.textContent = 'This post matches your own ad — you cannot submit posts to your own ad.';
+    hint.className = 'card-hint text-amber';
+    btn.disabled = true;
+    btn.textContent = 'Your own ad';
+    return;
+  }
+
+  if (status === 'no_match_in_post' && !job) {
+    hint.textContent = "We didn't spot an active job link inside that post. Make sure your post includes the link, or pick the job below.";
+    hint.className = 'card-hint text-amber';
+    btn.disabled = true;
+    btn.textContent = 'Pick a job above';
+    return;
+  }
+
+  if (status === 'ambiguous' && !job) {
+    hint.textContent = 'Multiple open jobs on this app — tap which one you posted for.';
+    hint.className = 'card-hint';
+    btn.disabled = true;
+    btn.textContent = 'Pick a job above';
+    return;
+  }
+
+  if (job) {
+    hint.textContent =
+      status === 'matched'
+        ? 'Verified link inside your post! Tap below to claim.'
+        : 'Looks good! Tap below to claim on UPI.';
+    hint.className = 'card-hint text-money';
+    btn.disabled = false;
+    btn.textContent = `Submit & earn ${payStr} ✓`;
+    return;
+  }
+
+  hint.textContent = 'Make sure the post is public.';
+  hint.className = 'card-hint';
+  btn.disabled = false;
+  btn.textContent = 'Submit link';
+}
+
+let walletMatchTimer = null;
+function analyzeWalletPostUrl() {
+  const urlInput = document.getElementById('wallet-post-url');
+  if (!urlInput) return;
+
+  clearTimeout(walletMatchTimer);
+  const urlVal = urlInput.value.trim();
+
+  if (!urlVal) {
+    resetWalletMatch();
+    renderWalletMatchUI();
+    return;
+  }
+
+  if (!isValidHttpUrl(urlVal)) {
+    resetWalletMatch();
+    renderWalletMatchUI();
+    return;
+  }
+
+  const localDup = findLocalDuplicateSubmission(urlVal);
+  if (localDup) {
+    resetWalletMatch();
+    state.walletMatchStatus = 'duplicate';
+    state.walletDuplicateErr = `Already submitted (${localDup.status}) — same link cannot be paid twice.`;
+    renderWalletMatchUI();
+    return;
+  }
+
+  const detectedNet = detectNetworkFromUrl(urlVal);
+  if (!detectedNet) {
+    resetWalletMatch();
+    state.walletMatchStatus = 'unsupported_host';
+    renderWalletMatchUI();
+    return;
+  }
+
+  const candidates = getOpenJobsForNetwork(detectedNet);
+  state.walletCandidates = candidates;
+  state.walletDuplicateErr = '';
+  state.walletShowPicker = false;
+
+  if (candidates.length === 0) {
+    state.walletMatchedJob = null;
+    state.walletMatchStatus = 'no_open_jobs';
+    renderWalletMatchUI();
+    return;
+  }
+
+  // Immediate optimistic state while Edge Function inspects the post + checks remote duplicates
+  state.walletMatchedJob = candidates.length === 1 ? candidates[0] : null;
+  state.walletMatchStatus = candidates.length === 1 ? 'single' : 'checking';
+  renderWalletMatchUI();
+
+  const seq = ++state.walletDupCheckSeq;
+  walletMatchTimer = setTimeout(async () => {
+    try {
+      const [remoteDup, matchRes] = await Promise.all([
+        store.checkDuplicatePostUrl(urlVal),
+        store.matchPostUrl(urlVal).catch(() => null),
+      ]);
+      if (seq !== state.walletDupCheckSeq) return;
+
+      if (remoteDup) {
+        state.walletMatchStatus = 'duplicate';
+        state.walletDuplicateErr = `Already submitted (${remoteDup.status}) — same link cannot be paid twice.`;
+        state.walletMatchedJob = null;
+        renderWalletMatchUI();
+        return;
+      }
+
+      const freshCandidates = getOpenJobsForNetwork(detectedNet);
+      state.walletCandidates = freshCandidates;
+
+      const resolveById = (campId) =>
+        freshCandidates.find((c) => c.campaign.id === campId) || null;
+
+      if (matchRes?.status === 'matched' && matchRes.matched?.campaign_id) {
+        const hit = resolveById(matchRes.matched.campaign_id);
+        if (hit) {
+          state.walletMatchedJob = hit;
+          state.walletMatchStatus = 'matched';
+          saveLastJobKey(hit.key);
+          renderWalletMatchUI();
+          return;
+        }
+      }
+
+      if (matchRes?.status === 'own_ad' && matchRes.matched?.campaign_id) {
+        const hit = resolveById(matchRes.matched.campaign_id);
+        if (hit) {
+          state.walletMatchedJob = hit;
+          state.walletMatchStatus = 'own_ad';
+          renderWalletMatchUI();
+          return;
+        }
+      }
+
+      if (matchRes?.status === 'no_match_in_post') {
+        state.walletMatchedJob = null;
+        state.walletMatchStatus = 'no_match_in_post';
+        state.walletShowPicker = true;
+        renderWalletMatchUI();
+        return;
+      }
+
+      // Single open job on this app -> auto-pick cleanly
+      if (freshCandidates.length === 1) {
+        state.walletMatchedJob = freshCandidates[0];
+        state.walletMatchStatus = freshCandidates[0].isOwnAd ? 'own_ad' : 'single';
+        renderWalletMatchUI();
+        return;
+      }
+
+      // Multiple jobs & post wasn't readable -> fall back to last tapped job if it matches this app
+      const lastKey = state.walletSelectedJobKey || readLastJobKey();
+      const lastHit = freshCandidates.find((c) => c.key === lastKey && !c.isOwnAd);
+      if (lastHit) {
+        state.walletMatchedJob = lastHit;
+        state.walletMatchStatus = 'last_job';
+        renderWalletMatchUI();
+        return;
+      }
+
+      state.walletMatchedJob = null;
+      state.walletMatchStatus = 'ambiguous';
+      state.walletShowPicker = true;
+      renderWalletMatchUI();
+    } catch {
+      if (seq !== state.walletDupCheckSeq) return;
+      const freshCandidates = getOpenJobsForNetwork(detectedNet);
+      const lastKey = state.walletSelectedJobKey || readLastJobKey();
+      const fallback =
+        freshCandidates.length === 1
+          ? freshCandidates[0]
+          : freshCandidates.find((c) => c.key === lastKey && !c.isOwnAd) || null;
+      state.walletMatchedJob = fallback;
+      state.walletMatchStatus = fallback ? (fallback.isOwnAd ? 'own_ad' : 'last_job') : 'ambiguous';
+      state.walletShowPicker = !fallback;
+      renderWalletMatchUI();
+    }
+  }, 240);
 }
 
 function renderWalletPasteCard() {
   const card = document.getElementById('wallet-paste-card');
-  const select = document.getElementById('wallet-job-select');
-  if (!card || !select) return;
+  if (!card) return;
 
   const jobs = getAllOpenJobs();
   if (jobs.length === 0) {
@@ -1604,20 +1849,7 @@ function renderWalletPasteCard() {
     return;
   }
   card.classList.remove('hidden');
-
-  const preferred = state.walletSelectedJobKey || readLastJobKey() || select.value;
-  const activeKey = jobs.some((j) => j.key === preferred) ? preferred : jobs[0].key;
-  state.walletSelectedJobKey = activeKey;
-
-  select.innerHTML = jobs
-    .map((j) => {
-      const net = NETWORK_MAP[j.networkId] || { name: j.networkId, headlineName: j.networkId };
-      const label = `${j.campaign.advertiser_name} · ${net.headlineName || net.name} (${formatINR(j.rate)})${j.isOwnAd ? ' · Your ad' : ''}`;
-      return `<option value="${escapeHtml(j.key)}"${j.key === activeKey ? ' selected' : ''}>${escapeHtml(label)}</option>`;
-    })
-    .join('');
-
-  updateWalletSubmitState();
+  renderWalletMatchUI();
 }
 
 function renderWalletEarnings() {
@@ -2046,11 +2278,6 @@ function wireEvents() {
 
   // ---------------- Wallet & Refer Events ----------------
 
-  document.getElementById('wallet-job-select')?.addEventListener('change', (e) => {
-    saveLastJobKey(e.target.value);
-    updateWalletSubmitState();
-  });
-
   async function pasteIntoWalletUrl() {
     const input = document.getElementById('wallet-post-url');
     if (!input) return false;
@@ -2058,22 +2285,9 @@ function wireEvents() {
       const clip = (await navigator.clipboard.readText()).trim();
       if (clip) {
         input.value = clip;
-        // Auto-select a matching network job if the pasted link belongs to another app
+        analyzeWalletPostUrl();
         if (isValidHttpUrl(clip)) {
-          const jobs = getAllOpenJobs();
-          const current = getSelectedWalletJob();
-          if (current && !matchesNetworkHost(current.networkId, clip)) {
-            const matched = jobs.find((j) => !j.isOwnAd && matchesNetworkHost(j.networkId, clip));
-            if (matched) {
-              const sel = document.getElementById('wallet-job-select');
-              if (sel) sel.value = matched.key;
-              saveLastJobKey(matched.key);
-            }
-          }
-        }
-        updateWalletSubmitState();
-        if (isValidHttpUrl(clip)) {
-          showToast('Link pasted! Tap Submit to claim.');
+          showToast('Link pasted — matching job...');
         } else {
           showToast('That does not look like a link — copy your post link first.', 'warn');
         }
@@ -2090,7 +2304,24 @@ function wireEvents() {
   }
 
   document.getElementById('btn-wallet-paste')?.addEventListener('click', pasteIntoWalletUrl);
-  document.getElementById('wallet-post-url')?.addEventListener('input', updateWalletSubmitState);
+  document.getElementById('wallet-post-url')?.addEventListener('input', analyzeWalletPostUrl);
+
+  document.getElementById('btn-wallet-switch-job')?.addEventListener('click', () => {
+    state.walletShowPicker = !state.walletShowPicker;
+    renderWalletMatchUI();
+  });
+
+  document.getElementById('wallet-pick-pills')?.addEventListener('click', (e) => {
+    const pill = e.target.closest('[data-wallet-pick]');
+    if (!pill) return;
+    const picked = (state.walletCandidates || []).find((c) => c.key === pill.dataset.walletPick);
+    if (!picked) return;
+    state.walletMatchedJob = picked;
+    state.walletMatchStatus = picked.isOwnAd ? 'own_ad' : 'manual';
+    state.walletShowPicker = false;
+    saveLastJobKey(picked.key);
+    renderWalletMatchUI();
+  });
 
   document.getElementById('wallet-submit-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -2106,15 +2337,18 @@ function wireEvents() {
       showToast('Paste the full post link starting with https://', 'error');
       return;
     }
+    if (state.walletMatchStatus === 'checking') return;
     if (state.walletDuplicateErr || findLocalDuplicateSubmission(urlVal)) {
       shakeInput(urlInput);
       showToast('This link was already submitted.', 'error');
       return;
     }
 
-    const job = getSelectedWalletJob();
+    const job = state.walletMatchedJob;
     if (!job) {
-      showToast('No open job selected.', 'error');
+      state.walletShowPicker = true;
+      renderWalletMatchUI();
+      showToast('Tap which job this post is for.', 'warn');
       return;
     }
     if (job.isOwnAd) {
@@ -2152,13 +2386,14 @@ function wireEvents() {
       });
 
       urlInput.value = '';
+      resetWalletMatch();
       showToast(`Submitted! ${formatINR(created.payout_amount)} pending for ${created.poster_upi_id}`);
       await refreshData();
     } catch (err) {
       showToast(err.message || 'Could not submit post', 'error');
     } finally {
       if (btn) btn.disabled = false;
-      updateWalletSubmitState();
+      renderWalletMatchUI();
     }
   });
 

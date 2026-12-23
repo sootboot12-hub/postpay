@@ -113,14 +113,9 @@
                 <span class="mono text-money" id="wallet-submit-pay"></span>
               </div>
               <h3 class="card-title">Paste link to post</h3>
-              <p class="card-hint">Published your post? Paste its public link here to claim on UPI.</p>
+              <p class="card-hint">Just paste your public post link — we auto-detect the job.</p>
 
               <form id="wallet-submit-form" class="form-stack" style="margin-top: 6px" novalidate>
-                <div class="field" id="wallet-job-field">
-                  <label for="wallet-job-select">Job</label>
-                  <select id="wallet-job-select" name="job_key" class="input-big"></select>
-                </div>
-
                 <div class="field">
                   <div class="label-between">
                     <label for="wallet-post-url">Post link</label>
@@ -131,11 +126,21 @@
                     name="post_url"
                     type="url"
                     class="input-big"
-                    placeholder="https://..."
+                    placeholder="https://reddit.com/... or x.com/..."
                     autocomplete="off"
                     inputmode="url"
                   />
                   <span class="card-hint" id="wallet-url-hint">Make sure the post is public.</span>
+                </div>
+
+                <div class="wallet-match-pill hidden" id="wallet-match-pill">
+                  <span class="net-inline" id="wallet-match-label"></span>
+                  <button type="button" class="quiet-link hidden" id="btn-wallet-switch-job">Switch</button>
+                </div>
+
+                <div class="wallet-pick-wrap hidden" id="wallet-pick-wrap">
+                  <span class="card-hint" id="wallet-pick-label">Tap which job this post is for:</span>
+                  <div class="wallet-pick-pills" id="wallet-pick-pills"></div>
                 </div>
 
                 <div class="field hidden" id="wallet-upi-inline-field">
