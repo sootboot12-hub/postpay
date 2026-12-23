@@ -61,7 +61,11 @@ const state = {
   flowSubreddits: [],
   flowSelectedSubreddit: '',
   flowDuplicateErr: '',
+  flowCopiedDraft: true,
   flowLastSubmitted: null,
+  walletSelectedJobKey: '',
+  walletDuplicateErr: '',
+  walletDupCheckSeq: 0,
   aiVariation: 0,
   aiRequestSeq: 0,
   campaigns: [],
@@ -76,9 +80,25 @@ const state = {
   pendingAfterAuth: null,
 };
 
-// ---------------- Draft Cache ----------------
+// ---------------- Draft Cache & Last Job ----------------
 
 const DRAFT_CACHE_KEY = 'postpay_ai_drafts_v2';
+const LAST_JOB_STORAGE_KEY = 'postpay_last_job_v1';
+
+function readLastJobKey() {
+  try {
+    return localStorage.getItem(LAST_JOB_STORAGE_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
+function saveLastJobKey(key) {
+  state.walletSelectedJobKey = key || '';
+  try {
+    if (key) localStorage.setItem(LAST_JOB_STORAGE_KEY, key);
+  } catch {}
+}
 
 function readDraftCache() {
   try {
@@ -820,6 +840,7 @@ function openJobFlow(campaignId, networkId) {
   state.flowOpen = true;
   state.flowCampaignId = campaignId;
   state.flowNetworkId = networkId;
+  saveLastJobKey(`${campaignId}::${networkId}`);
   state.flowStep = 1;
   state.flowAppOpened = false;
   state.flowDraftReady = false;
@@ -827,6 +848,7 @@ function openJobFlow(campaignId, networkId) {
   state.flowSubreddits = [];
   state.flowSelectedSubreddit = '';
   state.flowDuplicateErr = '';
+  state.flowCopiedDraft = true;
   state.flowLastSubmitted = null;
 
   const postInput = document.getElementById('poster-post-url');
@@ -1017,6 +1039,10 @@ function setFlowStep(nextStep, { animate = true } = {}) {
   });
 
   if (nextStep === 2) {
+    const badge = document.getElementById('f2-copied-badge');
+    if (badge) {
+      badge.textContent = state.flowCopiedDraft ? '✓ Post copied' : 'Writing your own post';
+    }
     syncStep2Buttons();
   } else if (nextStep === 3) {
     updateStep3Button();
@@ -1299,6 +1325,7 @@ function renderAll() {
   renderInviteBanner();
   renderPosterFilters();
   renderFeed();
+  renderWalletPasteCard();
   renderWalletEarnings();
   renderWalletRefer();
   if (state.flowOpen) renderFlowContext();
@@ -1345,6 +1372,8 @@ function clearLocalUserInputs() {
   for (const id of [
     'upi-id',
     'sheet-upi-id',
+    'wallet-post-url',
+    'wallet-upi-inline',
     'auth-username',
     'auth-password',
     'claim-ref-input',
@@ -1463,6 +1492,132 @@ function renderInviteBanner() {
     : hasSavedUpi()
       ? 'Unlock →'
       : 'Add UPI →';
+}
+
+function getAllOpenJobs() {
+  const active = state.campaigns.filter((c) => c.status === 'active' && Number(c.remaining_budget) > 0);
+  const currentUid = store.getUserId();
+  const list = [];
+  for (const camp of active) {
+    for (const [networkId, rawRate] of Object.entries(camp.networks || {})) {
+      const rate = Number(rawRate || 0);
+      if (rate <= 0 || Number(camp.remaining_budget) < rate) continue;
+      list.push({
+        key: `${camp.id}::${networkId}`,
+        campaign: camp,
+        networkId,
+        rate,
+        isOwnAd: Boolean(currentUid && camp.advertiser_id && camp.advertiser_id === currentUid),
+      });
+    }
+  }
+  // Prefer jobs the user can submit to first, then highest payout
+  list.sort((a, b) => Number(a.isOwnAd) - Number(b.isOwnAd) || b.rate - a.rate);
+  return list;
+}
+
+function getSelectedWalletJob() {
+  const jobs = getAllOpenJobs();
+  if (jobs.length === 0) return null;
+  const sel = document.getElementById('wallet-job-select');
+  const wanted = sel?.value || state.walletSelectedJobKey || readLastJobKey();
+  return jobs.find((j) => j.key === wanted) || jobs[0];
+}
+
+let walletDupTimer = null;
+function updateWalletSubmitState() {
+  const urlInput = document.getElementById('wallet-post-url');
+  const hint = document.getElementById('wallet-url-hint');
+  const btn = document.getElementById('btn-wallet-submit-post');
+  const payEl = document.getElementById('wallet-submit-pay');
+  const upiWrap = document.getElementById('wallet-upi-inline-field');
+  if (!urlInput || !hint || !btn) return;
+
+  const job = getSelectedWalletJob();
+  const net = job ? NETWORK_MAP[job.networkId] : null;
+  const payStr = job ? formatINR(job.rate) : '₹';
+
+  if (payEl) payEl.textContent = job ? `${payStr} on UPI` : '';
+  if (net) urlInput.placeholder = net.placeholder || 'https://...';
+  if (upiWrap) upiWrap.classList.toggle('hidden', hasSavedUpi());
+
+  clearTimeout(walletDupTimer);
+  state.walletDuplicateErr = '';
+
+  const urlVal = urlInput.value.trim();
+  if (!urlVal) {
+    hint.textContent = 'Make sure the post is public.';
+    hint.className = 'card-hint';
+    btn.disabled = false;
+    btn.textContent = 'Paste link';
+    return;
+  }
+
+  const localDup = isValidHttpUrl(urlVal) ? findLocalDuplicateSubmission(urlVal) : null;
+  if (localDup) {
+    state.walletDuplicateErr = `Already submitted (${localDup.status}) — same link cannot be paid twice.`;
+    hint.textContent = state.walletDuplicateErr;
+    hint.className = 'card-hint text-danger';
+    btn.disabled = true;
+    btn.textContent = 'Already submitted';
+    return;
+  }
+
+  btn.disabled = false;
+  if (isValidHttpUrl(urlVal)) {
+    if (net && !matchesNetworkHost(net.id, urlVal)) {
+      hint.textContent = `Heads up: doesn't look like a ${net.headlineName || net.name} link.`;
+      hint.className = 'card-hint text-amber';
+    } else {
+      hint.textContent = 'Looks good! Tap below to claim on UPI.';
+      hint.className = 'card-hint text-money';
+    }
+    btn.textContent = `Submit & earn ${payStr} ✓`;
+
+    const seq = ++state.walletDupCheckSeq;
+    walletDupTimer = setTimeout(async () => {
+      const remoteDup = await store.checkDuplicatePostUrl(urlVal);
+      if (seq !== state.walletDupCheckSeq) return;
+      if (remoteDup) {
+        state.walletDuplicateErr = `Already submitted (${remoteDup.status}) — same link cannot be paid twice.`;
+        hint.textContent = state.walletDuplicateErr;
+        hint.className = 'card-hint text-danger';
+        btn.disabled = true;
+        btn.textContent = 'Already submitted';
+      }
+    }, 260);
+  } else {
+    hint.textContent = 'Paste the full link starting with https://';
+    hint.className = 'card-hint';
+    btn.textContent = `Submit & earn ${payStr} ✓`;
+  }
+}
+
+function renderWalletPasteCard() {
+  const card = document.getElementById('wallet-paste-card');
+  const select = document.getElementById('wallet-job-select');
+  if (!card || !select) return;
+
+  const jobs = getAllOpenJobs();
+  if (jobs.length === 0) {
+    card.classList.add('hidden');
+    return;
+  }
+  card.classList.remove('hidden');
+
+  const preferred = state.walletSelectedJobKey || readLastJobKey() || select.value;
+  const activeKey = jobs.some((j) => j.key === preferred) ? preferred : jobs[0].key;
+  state.walletSelectedJobKey = activeKey;
+
+  select.innerHTML = jobs
+    .map((j) => {
+      const net = NETWORK_MAP[j.networkId] || { name: j.networkId, headlineName: j.networkId };
+      const label = `${j.campaign.advertiser_name} · ${net.headlineName || net.name} (${formatINR(j.rate)})${j.isOwnAd ? ' · Your ad' : ''}`;
+      return `<option value="${escapeHtml(j.key)}"${j.key === activeKey ? ' selected' : ''}>${escapeHtml(label)}</option>`;
+    })
+    .join('');
+
+  updateWalletSubmitState();
 }
 
 function renderWalletEarnings() {
@@ -1742,6 +1897,7 @@ function wireEvents() {
     const text = document.getElementById('ai-draft-text')?.value?.trim() || '';
     if (!text) return;
     const btn = document.getElementById('btn-copy-ai-post');
+    state.flowCopiedDraft = true;
     markCurrentDraftUsed('button');
     await copyText(text, '');
     btn.classList.add('btn-copied');
@@ -1752,6 +1908,11 @@ function wireEvents() {
         setFlowStep(2, { animate: true });
       }
     }, 340);
+  });
+
+  document.getElementById('btn-step1-skip')?.addEventListener('click', () => {
+    state.flowCopiedDraft = false;
+    setFlowStep(2, { animate: true });
   });
 
   document.getElementById('ai-draft-text')?.addEventListener('input', syncStep2Buttons);
@@ -1884,6 +2045,122 @@ function wireEvents() {
   });
 
   // ---------------- Wallet & Refer Events ----------------
+
+  document.getElementById('wallet-job-select')?.addEventListener('change', (e) => {
+    saveLastJobKey(e.target.value);
+    updateWalletSubmitState();
+  });
+
+  async function pasteIntoWalletUrl() {
+    const input = document.getElementById('wallet-post-url');
+    if (!input) return false;
+    try {
+      const clip = (await navigator.clipboard.readText()).trim();
+      if (clip) {
+        input.value = clip;
+        // Auto-select a matching network job if the pasted link belongs to another app
+        if (isValidHttpUrl(clip)) {
+          const jobs = getAllOpenJobs();
+          const current = getSelectedWalletJob();
+          if (current && !matchesNetworkHost(current.networkId, clip)) {
+            const matched = jobs.find((j) => !j.isOwnAd && matchesNetworkHost(j.networkId, clip));
+            if (matched) {
+              const sel = document.getElementById('wallet-job-select');
+              if (sel) sel.value = matched.key;
+              saveLastJobKey(matched.key);
+            }
+          }
+        }
+        updateWalletSubmitState();
+        if (isValidHttpUrl(clip)) {
+          showToast('Link pasted! Tap Submit to claim.');
+        } else {
+          showToast('That does not look like a link — copy your post link first.', 'warn');
+        }
+        return true;
+      }
+      showToast('Clipboard is empty — copy your post link first.', 'warn');
+      input.focus();
+      return false;
+    } catch {
+      input.focus();
+      showToast('Long-press the box and tap Paste.', 'warn');
+      return false;
+    }
+  }
+
+  document.getElementById('btn-wallet-paste')?.addEventListener('click', pasteIntoWalletUrl);
+  document.getElementById('wallet-post-url')?.addEventListener('input', updateWalletSubmitState);
+
+  document.getElementById('wallet-submit-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const urlInput = document.getElementById('wallet-post-url');
+    const urlVal = urlInput?.value?.trim() || '';
+
+    if (!urlVal) {
+      await pasteIntoWalletUrl();
+      return;
+    }
+    if (!isValidHttpUrl(urlVal)) {
+      shakeInput(urlInput);
+      showToast('Paste the full post link starting with https://', 'error');
+      return;
+    }
+    if (state.walletDuplicateErr || findLocalDuplicateSubmission(urlVal)) {
+      shakeInput(urlInput);
+      showToast('This link was already submitted.', 'error');
+      return;
+    }
+
+    const job = getSelectedWalletJob();
+    if (!job) {
+      showToast('No open job selected.', 'error');
+      return;
+    }
+    if (job.isOwnAd) {
+      showToast('You cannot submit posts to your own ad.', 'warn');
+      return;
+    }
+
+    const btn = document.getElementById('btn-wallet-submit-post');
+    if (btn) btn.disabled = true;
+    try {
+      let profile = await store.getPosterProfile();
+      if (!profile || !isValidUpiId(profile.upi_id)) {
+        const inlineUpiEl = document.getElementById('wallet-upi-inline');
+        const cleanUpi = inlineUpiEl?.value?.trim() || '';
+        if (!isValidUpiId(cleanUpi)) {
+          document.getElementById('wallet-upi-inline-field')?.classList.remove('hidden');
+          shakeInput(inlineUpiEl);
+          inlineUpiEl?.focus();
+          showToast('Enter your UPI ID (e.g. name@okicici) to claim payout.', 'warn');
+          return;
+        }
+        profile = await store.savePosterProfile({ upi_id: cleanUpi });
+        state.profile = profile;
+        lastHydratedProfile = '';
+      } else {
+        state.profile = profile;
+      }
+
+      const created = await store.submitPost({
+        campaign_id: job.campaign.id,
+        network: job.networkId,
+        post_url: urlVal,
+        poster_name: profile.full_name || store.getUsername() || 'poster',
+        poster_upi_id: profile.upi_id,
+      });
+
+      urlInput.value = '';
+      showToast(`Submitted! ${formatINR(created.payout_amount)} pending for ${created.poster_upi_id}`);
+      await refreshData();
+    } catch (err) {
+      showToast(err.message || 'Could not submit post', 'error');
+    } finally {
+      if (btn) btn.disabled = false;
+      updateWalletSubmitState();
+    }
+  });
 
   document.querySelectorAll('[data-wallet-tab]').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -2170,9 +2447,89 @@ function wireEvents() {
   });
 }
 
+// ---------------- PWA Registration & Install Prompt ----------------
+
+let deferredInstallPrompt = null;
+
+function isStandaloneMode() {
+  return Boolean(
+    window.matchMedia?.('(display-mode: standalone)').matches ||
+      window.navigator.standalone === true
+  );
+}
+
+function isIosSafari() {
+  const ua = navigator.userAgent || '';
+  return /iP(hone|ad|od)/i.test(ua) && /WebKit/i.test(ua) && !/CriOS|FxiOS|EdgiOS/i.test(ua);
+}
+
+function updateInstallUI() {
+  const installed = isStandaloneMode();
+  const canPrompt = Boolean(deferredInstallPrompt) && !installed;
+  const iosTip = !installed && !canPrompt && isIosSafari();
+
+  document.getElementById('btn-install-hud')?.classList.toggle('hidden', !canPrompt);
+  document.getElementById('btn-guest-install')?.classList.toggle('hidden', !canPrompt);
+
+  const meCard = document.getElementById('me-install-card');
+  const meBtn = document.getElementById('btn-me-install');
+  const meCopy = document.getElementById('me-install-copy');
+  if (meCard) {
+    meCard.classList.toggle('hidden', !(canPrompt || iosTip));
+  }
+  if (meBtn) {
+    meBtn.classList.toggle('hidden', !canPrompt);
+  }
+  if (meCopy) {
+    meCopy.textContent = iosTip
+      ? 'In Safari, tap Share → Add to Home Screen for the full app experience.'
+      : 'Add PostPay to your home screen for instant one-tap access.';
+  }
+}
+
+async function triggerPwaInstall() {
+  if (!deferredInstallPrompt) return;
+  const promptEvt = deferredInstallPrompt;
+  deferredInstallPrompt = null;
+  updateInstallUI();
+  try {
+    await promptEvt.prompt();
+    const choice = await promptEvt.userChoice;
+    if (choice?.outcome === 'accepted') {
+      showToast('PostPay installed!');
+    }
+  } catch {}
+}
+
+function setupPwa() {
+  if ('serviceWorker' in navigator) {
+    const regSw = () => navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(() => {});
+    if (document.readyState === 'complete') regSw();
+    else window.addEventListener('load', regSw, { once: true });
+  }
+
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    deferredInstallPrompt = e;
+    updateInstallUI();
+  });
+
+  window.addEventListener('appinstalled', () => {
+    deferredInstallPrompt = null;
+    updateInstallUI();
+  });
+
+  document.getElementById('btn-install-hud')?.addEventListener('click', triggerPwaInstall);
+  document.getElementById('btn-guest-install')?.addEventListener('click', triggerPwaInstall);
+  document.getElementById('btn-me-install')?.addEventListener('click', triggerPwaInstall);
+
+  updateInstallUI();
+}
+
 // ---------------- Boot ----------------
 
 async function boot() {
+  setupPwa();
   try {
     const refParam = normalizeReferralCode(new URLSearchParams(location.search).get('ref') || '');
     if (refParam && refParam.length >= 4) {

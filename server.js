@@ -47,6 +47,7 @@ const MIME_TYPES = {
   '.js': 'application/javascript; charset=utf-8',
   '.mjs': 'application/javascript; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
@@ -79,7 +80,7 @@ function serveFile(res, filePath, contentTypeOverride) {
     const contentType = contentTypeOverride || MIME_TYPES[ext] || 'application/octet-stream';
     res.writeHead(200, {
       'Content-Type': contentType,
-      'Cache-Control': ['.html', '.css', '.js', '.json'].includes(ext)
+      'Cache-Control': ['.html', '.css', '.js', '.json', '.webmanifest'].includes(ext)
         ? 'no-cache'
         : 'public, max-age=300',
     });

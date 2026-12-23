@@ -42,6 +42,7 @@ jobs:
           sed -i "s|\./supabase-store\.js|./supabase-store.js?v=${VER}|g" _site/app.js
           sed -i "s|styles\.css?v=2|styles.css?v=${VER}|g; s|ads\.js?v=2|ads.js?v=${VER}|g; s|v1\.0\.6|${BUILD_VER}|g" _site/ads/index.html
           sed -i "s|\.\./supabase-store\.js|../supabase-store.js?v=${VER}|g" _site/ads/ads.js
+          sed -i "s|postpay-v1\.0\.6|postpay-${VER}|g" _site/sw.js
           touch _site/.nojekyll
 
       - name: Setup GitHub Pages

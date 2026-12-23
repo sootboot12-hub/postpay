@@ -833,6 +833,11 @@ function wireEvents() {
 }
 
 async function boot() {
+  if ('serviceWorker' in navigator) {
+    const regSw = () => navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(() => {});
+    if (document.readyState === 'complete') regSw();
+    else window.addEventListener('load', regSw, { once: true });
+  }
   wireEvents();
   document.addEventListener('touchstart', () => {}, { passive: true });
   window.addEventListener('resize', () =>

@@ -5,6 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="referrer" content="no-referrer" />
   <meta name="theme-color" content="#090b0a" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="PostPay" />
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png" />
   <title>PostPay — Post on Social, Get Paid on UPI</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -32,6 +40,9 @@
           </div>
 
           <div class="hud-right">
+            <button type="button" class="hud-pill hud-install-pill hidden" id="btn-install-hud" aria-label="Install PostPay app">
+              <span>Install</span>
+            </button>
             <button type="button" class="hud-pill hidden" id="btn-open-filter" aria-label="Filter by social app">
               <span id="hud-filter-label">All apps</span>
               <span class="hud-caret" aria-hidden="true">▾</span>
@@ -94,8 +105,58 @@
             </button>
           </div>
 
-          <!-- Wallet Sub-panel A: My Submitted Posts -->
+          <!-- Wallet Sub-panel A: Paste Link & My Submitted Posts -->
           <div id="wallet-panel-posts" class="stack-list">
+            <article class="surface-card" id="wallet-paste-card">
+              <div class="row-between">
+                <span class="card-kicker">Already posted?</span>
+                <span class="mono text-money" id="wallet-submit-pay"></span>
+              </div>
+              <h3 class="card-title">Paste link to post</h3>
+              <p class="card-hint">Published your post? Paste its public link here to claim on UPI.</p>
+
+              <form id="wallet-submit-form" class="form-stack" style="margin-top: 6px" novalidate>
+                <div class="field" id="wallet-job-field">
+                  <label for="wallet-job-select">Job</label>
+                  <select id="wallet-job-select" name="job_key" class="input-big"></select>
+                </div>
+
+                <div class="field">
+                  <div class="label-between">
+                    <label for="wallet-post-url">Post link</label>
+                    <button type="button" class="quiet-link" id="btn-wallet-paste">Paste</button>
+                  </div>
+                  <input
+                    id="wallet-post-url"
+                    name="post_url"
+                    type="url"
+                    class="input-big"
+                    placeholder="https://..."
+                    autocomplete="off"
+                    inputmode="url"
+                  />
+                  <span class="card-hint" id="wallet-url-hint">Make sure the post is public.</span>
+                </div>
+
+                <div class="field hidden" id="wallet-upi-inline-field">
+                  <label for="wallet-upi-inline">Your UPI ID</label>
+                  <input
+                    id="wallet-upi-inline"
+                    name="upi_id"
+                    type="text"
+                    class="input-big mono"
+                    placeholder="yourname@okicici"
+                    autocomplete="off"
+                    spellcheck="false"
+                  />
+                </div>
+
+                <button type="submit" class="btn-primary-xl" id="btn-wallet-submit-post">
+                  Paste link
+                </button>
+              </form>
+            </article>
+
             <div id="poster-submissions-list" class="stack-list"></div>
           </div>
 
@@ -193,6 +254,7 @@
           <h2>Sign in to PostPay</h2>
           <p class="flow-sub">Create a free account to start posting jobs and get paid on UPI.</p>
           <button type="button" class="btn-primary-xl" id="btn-me-auth">Continue →</button>
+          <button type="button" class="btn-secondary-sm hidden" id="btn-guest-install">Install PostPay app</button>
           <div class="support-foot">
             <a href="./ads/" class="support-link">Advertise on PostPay →</a>
             <span aria-hidden="true">·</span>
@@ -257,6 +319,16 @@
 
               <button type="submit" class="btn-primary-xl" id="btn-save-upi">Save UPI</button>
             </form>
+          </article>
+
+          <!-- Install App Card (shown when installable or on iOS Safari) -->
+          <article class="surface-card hidden" id="me-install-card">
+            <div class="card-kicker">App</div>
+            <div class="row-between">
+              <strong id="me-install-title">Install PostPay app</strong>
+              <button type="button" class="btn-money-sm hidden" id="btn-me-install">Install</button>
+            </div>
+            <p class="card-hint" id="me-install-copy">Add PostPay to your home screen for one-tap access.</p>
           </article>
 
           <!-- Support Card -->
@@ -327,6 +399,11 @@
               <h2 class="flow-heading" id="flow-title">Copy this post</h2>
               <p class="flow-sub" id="f1-sub">We wrote it for you. Tap below to copy.</p>
 
+              <div class="optional-post-tag" id="f1-own-post-tag">
+                <span class="optional-tag-pill">Optional</span>
+                <span>You can write your own post — copying the exact post is not necessary.</span>
+              </div>
+
               <div class="draft-card" id="ai-gen-box">
                 <div class="draft-card-top">
                   <span class="draft-card-badge" id="ai-box-label">Ready post</span>
@@ -367,13 +444,16 @@
               <button type="button" class="btn-primary-xl" id="btn-copy-ai-post">
                 Copy post
               </button>
+              <button type="button" class="quiet-link flow-quiet-link" id="btn-step1-skip">
+                Writing my own post? Next →
+              </button>
             </div>
           </div>
 
           <!-- FLOW SCREEN 2: OPEN APP & POST IT -->
           <div class="flow-pane hidden" id="flow-step-2">
             <div class="flow-body flow-body-center">
-              <div class="copied-badge">✓ Post copied</div>
+              <div class="copied-badge" id="f2-copied-badge">✓ Post copied</div>
               <div class="big-net-emblem" id="f2-emblem"></div>
               <div class="flow-step-kicker mono" id="f2-kicker">STEP 2 OF 3</div>
               <h2 class="flow-heading" id="f2-heading">Post it now</h2>
